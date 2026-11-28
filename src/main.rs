@@ -162,6 +162,9 @@ impl ArzExcaliburApp {
         bridge: SharedBridgeState,
         start_hidden: bool,
     ) -> Self {
+        // Enable Windows UI Automation (`AccessKit`) from frame 0 so Wispr Flow detects our editable textbox!
+        cc.egui_ctx.enable_accesskit();
+
         if let Ok(font_bytes) = std::fs::read(r"C:\Windows\Fonts\segoeui.ttf") {
             let mut fonts = egui::FontDefinitions::default();
             fonts.font_data.insert(
@@ -659,6 +662,36 @@ impl eframe::App for ArzExcaliburApp {
                 }
                 HotkeyEvent::HidePalette => {
                     self.hide_and_refocus_premiere(ctx);
+                }
+                HotkeyEvent::PasteText(raw_txt) => {
+                    let clean = raw_txt.replace(['\r', '\n'], " ");
+                    let trimmed = clean.trim();
+                    if !trimmed.is_empty() {
+                        if self.active_submenu.is_some() {
+                            if !self.input_primary.is_empty() && !self.input_primary.ends_with(' ')
+                            {
+                                self.input_primary.push(' ');
+                            }
+                            self.input_primary.push_str(trimmed);
+                        } else {
+                            if !self.query.is_empty() && !self.query.ends_with(' ') {
+                                self.query.push(' ');
+                            }
+                            self.query.push_str(trimmed);
+                            self.selected_idx = 0;
+                            let sid = egui::Id::new(SEARCH_INPUT_ID);
+                            if let Some(mut st) = egui::TextEdit::load_state(ctx, sid) {
+                                let ccursor = egui::text::CCursor::new(self.query.chars().count());
+                                st.cursor.set_char_range(Some(egui::text::CCursorRange::one(
+                                    ccursor,
+                                )));
+                                st.store(ctx, sid);
+                            }
+                            ctx.memory_mut(|m| m.request_focus(sid));
+                        }
+                        self.pending_center_on_frame = true;
+                        self.frames_since_show = 0;
+                    }
                 }
                 HotkeyEvent::DirectShortcut {
                     key_code,

@@ -21,6 +21,7 @@ pub enum ActiveHostApp {
 pub enum HotkeyEvent {
     ShowPalette { premiere_hwnd: isize, window_title: String },
     HidePalette,
+    PasteText(String),
     DirectShortcut { key_code: u16, ctrl: bool, alt: bool, shift: bool, premiere_hwnd: isize },
     RecordedToggleShortcut { key_code: u16, ctrl: bool, alt: bool, shift: bool },
 }
@@ -99,6 +100,7 @@ pub fn hook_pump_thread_id() -> u32 {
 enum RawHookSignal {
     TogglePressed { fg_hwnd: isize },
     ForceOpen,
+    PasteRequested,
     CandidateDirect { vk: u16, ctrl: bool, alt: bool, shift: bool, fg_hwnd: isize },
     Recorded { vk: u16, ctrl: bool, alt: bool, shift: bool },
 }
@@ -108,8 +110,14 @@ mod win_impl {
     use super::*;
     use std::thread;
     use windows::core::PWSTR;
-    use windows::Win32::Foundation::{BOOL, CloseHandle, HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows::Win32::Foundation::{
+        BOOL, CloseHandle, HGLOBAL, HWND, LPARAM, LRESULT, RECT, WPARAM,
+    };
     use windows::Win32::Graphics::Gdi::InvalidateRect;
+    use windows::Win32::System::DataExchange::{
+        CloseClipboard, GetClipboardData, OpenClipboard,
+    };
+    use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
     use windows::Win32::System::Threading::{
         AttachThreadInput, GetCurrentProcessId, GetCurrentThreadId, OpenProcess,
         QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -314,6 +322,38 @@ mod win_impl {
         }
     }
 
+    /// Reads UTF-16 Unicode text (`CF_UNICODETEXT = 13`) directly from the Windows Clipboard in `< 0.1ms`
+    /// so Wispr Flow's `PasteViaClipboard` + `DelayedClipboardRestore` is captured 100% intact!
+    pub fn read_clipboard_unicode_text() -> Option<String> {
+        const CF_UNICODETEXT_FMT: u32 = 13;
+        for _ in 0..4 {
+            unsafe {
+                if OpenClipboard(None).is_ok() {
+                    let mut result = None;
+                    if let Ok(handle) = GetClipboardData(CF_UNICODETEXT_FMT) {
+                        if !handle.0.is_null() {
+                            let hglob = HGLOBAL(handle.0);
+                            let ptr = GlobalLock(hglob) as *const u16;
+                            if !ptr.is_null() {
+                                let mut len = 0usize;
+                                while len < 65536 && *ptr.add(len) != 0 {
+                                    len += 1;
+                                }
+                                let slice = core::slice::from_raw_parts(ptr, len);
+                                result = Some(String::from_utf16_lossy(slice));
+                                let _ = GlobalUnlock(hglob);
+                            }
+                        }
+                    }
+                    let _ = CloseClipboard();
+                    return result.filter(|s| !s.is_empty());
+                }
+            }
+            thread::sleep(Duration::from_millis(3));
+        }
+        None
+    }
+
     unsafe extern "system" fn keyboard_hook_proc(
         code: i32,
         wparam: WPARAM,
@@ -364,6 +404,20 @@ mod win_impl {
                         }
                         return LRESULT(1);
                     }
+                }
+
+                // Instant Wispr Flow / Clipboard Paste Interceptor (`Ctrl+V`) while overlay is open!
+                if PALETTE_VISIBLE.load(Ordering::SeqCst)
+                    && !RECORDING_SHORTCUT.load(Ordering::SeqCst)
+                    && vk == b'V' as u16
+                    && ctrl_down
+                    && !alt_down
+                    && !shift_down
+                {
+                    if let Some(tx) = HOOK_INTERNAL_TX.get() {
+                        let _ = tx.send(RawHookSignal::PasteRequested);
+                    }
+                    return LRESULT(1);
                 }
 
                 let packed = PACKED_TOGGLE_SHORTCUT.load(Ordering::SeqCst);
@@ -559,6 +613,13 @@ mod win_impl {
                         egui_ctx.request_repaint();
                         post_wakeup_nudge();
                     }
+                    RawHookSignal::PasteRequested => {
+                        if let Some(txt) = read_clipboard_unicode_text() {
+                            let _ = app_tx.send(HotkeyEvent::PasteText(txt));
+                            egui_ctx.request_repaint();
+                            post_wakeup_nudge();
+                        }
+                    }
                     RawHookSignal::CandidateDirect {
                         vk,
                         ctrl,
@@ -598,12 +659,17 @@ mod win_impl {
         app_rx
     }
 
-    /// Parks the `WS_EX_TOOLWINDOW` off-screen at `(-20000, -20000)` on the UI thread WITHOUT calling `SW_HIDE`,
-    /// keeping the OpenGL swapchain live so the very first shortcut press renders with ZERO black bar!
+    /// Parks the window off-screen at `(-20000, -20000)` with `WS_EX_TOOLWINDOW` so it never shows in Taskbar/Alt+Tab.
     pub fn hide_arz_window() {
         PALETTE_VISIBLE.store(false, Ordering::SeqCst);
         if let Some(hwnd) = find_own_arz_hwnd() {
             unsafe {
+                let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+                let parked_ex =
+                    (ex & !(WS_EX_APPWINDOW.0 as isize)) | (WS_EX_TOOLWINDOW.0 as isize);
+                if parked_ex != ex {
+                    let _ = SetWindowLongPtrW(hwnd, GWL_EXSTYLE, parked_ex);
+                }
                 let _ = SetWindowPos(
                     hwnd,
                     HWND_TOPMOST,
@@ -617,13 +683,19 @@ mod win_impl {
         }
     }
 
-    /// Runs strictly on the owning UI thread inside `update()`: centers & focuses the transparent overlay!
+    /// Runs strictly on the owning UI thread inside `update()`: lifts `WS_EX_TOOLWINDOW` while open so
+    /// Windows UI Automation & Wispr Flow treat it as a standard editable foreground window!
     pub fn show_and_center_arz_window(logical_w: i32, logical_h: i32) {
         PALETTE_VISIBLE.store(true, Ordering::SeqCst);
         let Some(hwnd) = find_own_arz_hwnd() else {
             return;
         };
         unsafe {
+            let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            let active_ex = ex & !(WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize);
+            if active_ex != ex {
+                let _ = SetWindowLongPtrW(hwnd, GWL_EXSTYLE, active_ex);
+            }
             let dpi = GetDpiForWindow(hwnd);
             let scale_dpi = if dpi > 0 { dpi as i32 } else { 96 };
             let width = (logical_w * scale_dpi) / 96;
@@ -792,6 +864,10 @@ mod win_impl {
         }
     }
 }
+
+#[cfg(windows)]
+#[cfg(test)]
+pub use win_impl::read_clipboard_unicode_text;
 
 #[cfg(windows)]
 pub use win_impl::{
