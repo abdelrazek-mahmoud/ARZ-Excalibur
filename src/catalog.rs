@@ -360,7 +360,7 @@ pub fn build_premiere_catalog(
     push_transitions(&mut items, &host_inv.video_transitions, DEFAULT_VIDEO_TRANSITIONS, true, "vt", CommandCategory::VideoTransition);
     push_transitions(&mut items, &host_inv.audio_transitions, DEFAULT_AUDIO_TRANSITIONS, false, "at", CommandCategory::AudioTransition);
 
-    // Append all compiled user, shortcut, audio, transition, Factory & Lumetri `.prfpset` presets!
+    // Append all compiled user, custom-bin, shortcut, audio, transition, Factory & Lumetri `.prfpset` presets!
     for (idx, preset) in user_presets.iter().enumerate() {
         let cat = if preset.is_transition {
             if preset.is_video {
@@ -373,10 +373,17 @@ pub fn build_premiere_catalog(
         } else {
             CommandCategory::AudioPreset
         };
+        let preview_key = if !preset.primary_match_name().is_empty() {
+            preset.primary_match_name().to_string()
+        } else {
+            preset.primary_display_name().to_string()
+        };
         items.push(ActionItem {
-            entry: CommandEntry::new(
+            entry: CommandEntry::with_folder_and_match(
                 format!("preset.{idx}"),
                 preset.preset_name.clone(),
+                preset.folder_path.clone(),
+                preview_key,
                 cat,
                 false,
                 true,

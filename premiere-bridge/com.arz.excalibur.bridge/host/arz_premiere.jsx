@@ -213,6 +213,16 @@ $.arzExcalibur = (function () {
                 if (fxObj) {
                     if (fx.is_video) qClip.addVideoEffect(fxObj);
                     else qClip.addAudioEffect(fxObj);
+                } else {
+                    // Fallback: custom-bin direct shortcut might reference a Transition
+                    var fallbackTr = fx.is_video
+                        ? (q.project.getVideoTransitionByName(lookupName) || (fx.match_name ? q.project.getVideoTransitionByName(fx.match_name) : null))
+                        : (q.project.getAudioTransitionByName(lookupName) || (fx.match_name ? q.project.getAudioTransitionByName(fx.match_name) : null));
+                    if (fallbackTr) {
+                        if (fx.is_video) qClip.addVideoTransition(fallbackTr);
+                        else qClip.addAudioTransition(fallbackTr);
+                        continue;
+                    }
                 }
 
                 // Apply parameter values onto newly added component

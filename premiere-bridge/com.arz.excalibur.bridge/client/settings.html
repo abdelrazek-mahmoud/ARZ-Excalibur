@@ -273,7 +273,11 @@
       listEl.innerHTML = "";
       const hiddenSet = new Set(appState.settings.hidden_ids || []);
       const scMap = appState.settings.command_shortcuts || {};
-      const matched = appState.catalog.filter(item => !q || item.name.toLowerCase().includes(q));
+      const matched = appState.catalog.filter(item => {
+        if (!q) return true;
+        const hay = ((item.folder_path || "") + " " + item.name).toLowerCase();
+        return q.split(/\s+/).every(tok => hay.includes(tok));
+      });
       const MAX_VISIBLE = 200;
       const frag = document.createDocumentFragment();
 
@@ -293,7 +297,8 @@
 
         const title = document.createElement("div");
         const isMacro = item.id.startsWith("macro.");
-        title.textContent = item.name + (isMacro ? "  [User Macro]" : "");
+        const folderPrefix = item.folder_path ? `[${item.folder_path}]  ` : "";
+        title.textContent = folderPrefix + item.name + (isMacro ? "  [User Macro]" : "");
 
         const scBox = document.createElement("input");
         scBox.type = "text";

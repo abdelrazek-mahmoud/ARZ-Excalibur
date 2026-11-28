@@ -3,6 +3,7 @@
 //! Streaming `.prfpset` Compiler + Disk Cache, and Live Premiere Pro `QE DOM` Inventory Sync.
 //! Styled in ARZ Studio's official Noir & Brass (#110E0A, #DB9B3E, #F4EEE6) brand identity.
 
+mod adobe_previews;
 mod bridge;
 mod catalog;
 mod macro_engine;
@@ -13,6 +14,7 @@ mod search;
 mod settings;
 mod win32_input;
 
+use adobe_previews::AdobePreviewManager;
 use bridge::{
     notify_running_instance_to_open, try_start_loopback_bridge_server, PremiereCommand,
     SharedBridgeState,
@@ -73,6 +75,7 @@ struct ArzExcaliburApp {
     preview_ready_rx: Receiver<PreparedPreviewImages>,
     _preset_watcher: Option<notify::RecommendedWatcher>,
     watermark_tex: Option<TextureHandle>,
+    adobe_previews: AdobePreviewManager,
     preview_bank: PreviewFrameBank,
     preview_frame_path: PathBuf,
     custom_previews: HashMap<String, TextureHandle>,
@@ -285,6 +288,13 @@ impl ArzExcaliburApp {
         }
 
         let watermark_tex = load_embedded_watermark(&cc.egui_ctx);
+        let app_dir_init = if !host_inventory.app_path.is_empty() {
+            Some(PathBuf::from(&host_inventory.app_path))
+        } else {
+            None
+        };
+        let adobe_previews =
+            AdobePreviewManager::new(cc.egui_ctx.clone(), app_dir_init.as_deref());
         let preview_bank = PreviewFrameBank::fallback(&cc.egui_ctx);
         let _ = preview_req_tx.send(None);
 
@@ -338,6 +348,7 @@ impl ArzExcaliburApp {
             preview_ready_rx,
             _preset_watcher: preset_watcher,
             watermark_tex,
+            adobe_previews,
             preview_bank,
             preview_frame_path,
             custom_previews,
@@ -708,7 +719,8 @@ impl eframe::App for ArzExcaliburApp {
             self.status_line = format!("Presets loaded: {count}");
         }
 
-        // 3. Receive pre-blurred & graded preview textures prepared off-thread (`< 0.05ms` upload!)
+        // 3. Drain official Premiere 2027 `.jpg`/`.mp4` previews + playhead textures (`< 0.05ms` upload!)
+        self.adobe_previews.poll_ready(ctx);
         let mut newest_preview: Option<PreparedPreviewImages> = None;
         while let Ok(prep) = self.preview_ready_rx.try_recv() {
             newest_preview = Some(prep);
@@ -1104,14 +1116,33 @@ impl eframe::App for ArzExcaliburApp {
                                         .rect_filled(card_rect, Rounding::same(8.0), bg_col);
 
                                     let preview_rect = egui::Rect::from_min_max(
-                                        card_rect.min + Vec2::new(8.0, 8.0),
-                                        egui::pos2(card_rect.max.x - 8.0, card_rect.min.y + 84.0),
+                                        card_rect.min + Vec2::new(6.0, 6.0),
+                                        egui::pos2(card_rect.max.x - 6.0, card_rect.min.y + 88.0),
                                     );
 
                                     let key_low = act.entry.name_lower();
                                     if let Some(custom_tex) = self.custom_previews.get(key_low) {
                                         ui.painter().image(
                                             custom_tex.id(),
+                                            preview_rect,
+                                            egui::Rect::from_min_max(
+                                                egui::pos2(0.0, 0.0),
+                                                egui::pos2(1.0, 1.0),
+                                            ),
+                                            Color32::WHITE,
+                                        );
+                                    } else if let Some(adobe_tex_id) =
+                                        self.adobe_previews.texture_for_item(
+                                            ctx,
+                                            &act.entry.name,
+                                            &act.entry.preview_match_name,
+                                            act.entry.category,
+                                            is_sel,
+                                            now,
+                                        )
+                                    {
+                                        ui.painter().image(
+                                            adobe_tex_id,
                                             preview_rect,
                                             egui::Rect::from_min_max(
                                                 egui::pos2(0.0, 0.0),
@@ -1130,7 +1161,7 @@ impl eframe::App for ArzExcaliburApp {
                                         );
                                     }
 
-                                    // Truncate ultra-long preset titles cleanly so card text never overflows
+                                    // Truncate ultra-long preset titles & folder paths cleanly so card text never overflows
                                     let display_title: std::borrow::Cow<'_, str> =
                                         if act.entry.name.chars().count() > 23 {
                                             let short: String =
@@ -1139,12 +1170,21 @@ impl eframe::App for ArzExcaliburApp {
                                         } else {
                                             (&act.entry.name).into()
                                         };
+                                    let sub_raw = act.entry.badge_or_folder();
+                                    let sub_label: std::borrow::Cow<'_, str> =
+                                        if sub_raw.chars().count() > 26 {
+                                            let short: String =
+                                                sub_raw.chars().take(24).collect();
+                                            format!("{short}…").into()
+                                        } else {
+                                            sub_raw.into()
+                                        };
 
                                     ui.painter().text(
-                                        egui::pos2(card_rect.center().x, card_rect.min.y + 98.0),
+                                        egui::pos2(card_rect.center().x, card_rect.min.y + 101.0),
                                         egui::Align2::CENTER_CENTER,
                                         display_title,
-                                        egui::FontId::proportional(13.5),
+                                        egui::FontId::proportional(13.2),
                                         if is_sel {
                                             Color32::from_rgb(244, 238, 230)
                                         } else {
@@ -1152,14 +1192,14 @@ impl eframe::App for ArzExcaliburApp {
                                         },
                                     );
                                     ui.painter().text(
-                                        egui::pos2(card_rect.center().x, card_rect.min.y + 116.0),
+                                        egui::pos2(card_rect.center().x, card_rect.min.y + 118.0),
                                         egui::Align2::CENTER_CENTER,
-                                        act.entry.category.badge(),
-                                        egui::FontId::proportional(10.0),
+                                        sub_label,
+                                        egui::FontId::proportional(10.2),
                                         if is_sel {
                                             Color32::from_rgb(219, 155, 62)
                                         } else {
-                                            Color32::from_rgb(115, 104, 91)
+                                            Color32::from_rgb(125, 114, 100)
                                         },
                                     );
 
@@ -1325,5 +1365,97 @@ mod tests {
         assert!(presets[0].is_video);
         assert_eq!(presets[0].effects[0].display_name, "Transform");
         assert_eq!(presets[0].effects[0].params[0].current_value, 135.5);
+    }
+
+    #[test]
+    fn test_custom_bin_folder_search_and_direct_shortcuts() {
+        let cat = vec![
+            CommandEntry::with_folder_and_match(
+                "p1",
+                "BG 1",
+                "Abdelrazek",
+                "",
+                CommandCategory::VideoPreset,
+                false,
+                true,
+            ),
+            CommandEntry::with_folder_and_match(
+                "p2",
+                "Instant 4K",
+                "ahmed › الوان",
+                "",
+                CommandCategory::VideoPreset,
+                false,
+                true,
+            ),
+            CommandEntry::with_folder_and_match(
+                "p3",
+                "RSMB",
+                "Custom Bin 01",
+                "AE.Smart Motion Blur 3.x",
+                CommandCategory::VideoPreset,
+                false,
+                true,
+            ),
+        ];
+        assert_eq!(search_commands(&cat, "abdelrazek").len(), 1);
+        assert_eq!(search_commands(&cat, "ahmed").len(), 1);
+        assert_eq!(search_commands(&cat, "ahmed 4k").len(), 1);
+        assert_eq!(search_commands(&cat, "custom bin rsmb").len(), 1);
+    }
+
+    #[test]
+    fn test_premiere_2027_official_effects_preview_jpg_and_mp4() {
+        let p27 = std::path::Path::new(r"C:\Program Files\Adobe\Adobe Premiere Pro 2027");
+        if !p27.is_dir() {
+            return;
+        }
+        let ctx = eframe::egui::Context::default();
+        let mgr = crate::adobe_previews::AdobePreviewManager::new(ctx, Some(p27));
+
+        let screenshot_effects = [
+            "Bokeh Blur",
+            "Channel Blur",
+            "Compound Blur",
+            "Directional Blur",
+            "Focus Blur",
+            "Gaussian Blur",
+            "Radial Blur",
+            "Reduce Interlace Flicker",
+            "Sharpen",
+            "Unsharp Mask",
+            "Zoom Blur",
+            "ASC CDL",
+            "Alpha Adjust",
+            "Black & White",
+            "Brightness & Contrast",
+            "Color Mixer",
+            "Color Pass",
+            "Color Replace",
+            "Warp Stabilizer",
+            "Lumetri Color",
+            "Transform",
+        ];
+
+        for fx in screenshot_effects {
+            let res = mgr.debug_check_asset(fx, "");
+            assert!(
+                res.is_some(),
+                "Missing Premiere 2027 official preview asset for effect: {fx}"
+            );
+            let (jpg, mp4_opt) = res.unwrap();
+            assert!(jpg.is_file(), "JPG missing for {fx}: {jpg:?}");
+            assert!(
+                mp4_opt.as_ref().is_some_and(|p| p.is_file()),
+                "MP4 missing for {fx}: {mp4_opt:?}"
+            );
+        }
+
+        // Verify live off-thread ffmpeg MP4 frame decode on Bokeh Blur!
+        let (_, bokeh_mp4) = mgr.debug_check_asset("Bokeh Blur", "").unwrap();
+        let frames =
+            crate::adobe_previews::AdobePreviewManager::debug_test_mp4_decode(&bokeh_mp4.unwrap())
+                .expect("ffmpeg failed decoding Bokeh Blur MP4");
+        assert!(frames >= 10, "Expected >=10 video frames for Bokeh Blur, got {frames}");
     }
 }
