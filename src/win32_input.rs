@@ -31,9 +31,6 @@ static PACKED_TOGGLE_SHORTCUT: AtomicU32 = AtomicU32::new(0x0020 | (1 << 17));
 static RECORDING_SHORTCUT: AtomicBool = AtomicBool::new(false);
 static PALETTE_VISIBLE: AtomicBool = AtomicBool::new(false);
 static ALLOW_ANY_FOREGROUND_FOR_TEST: AtomicBool = AtomicBool::new(false);
-static HOOK_CTRL_HELD: AtomicBool = AtomicBool::new(false);
-static HOOK_ALT_HELD: AtomicBool = AtomicBool::new(false);
-static HOOK_SHIFT_HELD: AtomicBool = AtomicBool::new(false);
 static HOOK_PUMP_TID: AtomicU32 = AtomicU32::new(0);
 static START_MONO: OnceLock<Instant> = OnceLock::new();
 static LAST_TOGGLE_MS: AtomicU64 = AtomicU64::new(0);
@@ -130,7 +127,7 @@ mod win_impl {
         SetWindowsHookExW, ShowWindow, TranslateMessage, GA_ROOT, HMENU, HWND_TOPMOST,
         KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, MF_BYPOSITION, MSG, SM_CXSCREEN, SM_CYSCREEN,
         SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, WH_KEYBOARD_LL, WM_COMMAND, WM_HOTKEY, WM_KEYDOWN,
-        WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_USER,
+        WM_SYSKEYDOWN, WM_USER,
     };
 
     pub fn window_title_of(hwnd: HWND) -> String {
@@ -283,38 +280,18 @@ mod win_impl {
     ) -> LRESULT {
         if code >= 0 {
             let msg = wparam.0 as u32;
-            let kb = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
-            let vk = kb.vkCode as u16;
-            let is_down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
-            let is_up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
+            if msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN {
+                let kb = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
+                let vk = kb.vkCode as u16;
 
-            if is_down || is_up {
-                match VIRTUAL_KEY(vk) {
-                    VK_CONTROL | VK_LCONTROL | VK_RCONTROL => {
-                        HOOK_CTRL_HELD.store(is_down, Ordering::SeqCst);
-                    }
-                    VK_MENU | VK_LMENU | VK_RMENU => {
-                        HOOK_ALT_HELD.store(is_down, Ordering::SeqCst);
-                    }
-                    VK_SHIFT | VK_LSHIFT | VK_RSHIFT => {
-                        HOOK_SHIFT_HELD.store(is_down, Ordering::SeqCst);
-                    }
-                    _ => {}
-                }
-            }
-
-            if is_down {
-                let alt_down = HOOK_ALT_HELD.load(Ordering::SeqCst)
-                    || (kb.flags.0 & LLKHF_ALTDOWN.0) != 0
+                let alt_down = (kb.flags.0 & LLKHF_ALTDOWN.0) != 0
                     || (GetAsyncKeyState(VK_MENU.0 as i32) as u16 & 0x8000) != 0
                     || (GetAsyncKeyState(VK_LMENU.0 as i32) as u16 & 0x8000) != 0
                     || (GetAsyncKeyState(VK_RMENU.0 as i32) as u16 & 0x8000) != 0;
-                let ctrl_down = HOOK_CTRL_HELD.load(Ordering::SeqCst)
-                    || (GetAsyncKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0
+                let ctrl_down = (GetAsyncKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0
                     || (GetAsyncKeyState(VK_LCONTROL.0 as i32) as u16 & 0x8000) != 0
                     || (GetAsyncKeyState(VK_RCONTROL.0 as i32) as u16 & 0x8000) != 0;
-                let shift_down = HOOK_SHIFT_HELD.load(Ordering::SeqCst)
-                    || (GetAsyncKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0
+                let shift_down = (GetAsyncKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0
                     || (GetAsyncKeyState(VK_LSHIFT.0 as i32) as u16 & 0x8000) != 0
                     || (GetAsyncKeyState(VK_RSHIFT.0 as i32) as u16 & 0x8000) != 0;
 

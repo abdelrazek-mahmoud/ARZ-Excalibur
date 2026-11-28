@@ -48,11 +48,35 @@
     }
 
     var failedPings = 0;
+    var syncedInventory = false;
+
+    async function syncHostInventoryOnce() {
+        if (syncedInventory) return;
+        syncedInventory = true;
+        try {
+            var invJson = await evalInPremiere({ action: "get_host_inventory" });
+            if (invJson && invJson.indexOf('"ok":true') !== -1) {
+                await fetch(BRIDGE_URL + "/host_inventory", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: invJson
+                });
+            } else {
+                syncedInventory = false;
+            }
+        } catch (_e) {
+            syncedInventory = false;
+        }
+    }
+
     async function pollLoop() {
         try {
             var resp = await fetch(BRIDGE_URL + "/poll?ver=" + encodeURIComponent(hostEnv.appVersion));
             if (resp.ok) {
                 failedPings = 0;
+                if (!syncedInventory) {
+                    syncHostInventoryOnce();
+                }
                 var commands = await resp.json();
                 for (var i = 0; i < commands.length; i++) {
                     var result = await evalInPremiere(commands[i]);
@@ -64,6 +88,7 @@
             }
         } catch (_err) {
             failedPings++;
+            syncedInventory = false;
             if (failedPings === 1 || failedPings % 25 === 0) {
                 launchRustEngineIfNeeded();
             }

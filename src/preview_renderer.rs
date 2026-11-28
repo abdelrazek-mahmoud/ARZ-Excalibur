@@ -15,6 +15,49 @@ const BRASS: Color32 = Color32::from_rgb(219, 155, 62);
 const BRASS_BRIGHT: Color32 = Color32::from_rgb(234, 173, 84);
 const IVORY: Color32 = Color32::from_rgb(244, 238, 230);
 
+pub struct PreparedPreviewImages {
+    pub raw: egui::ColorImage,
+    pub blurred: egui::ColorImage,
+    pub graded: egui::ColorImage,
+    pub mtime: Option<SystemTime>,
+}
+
+impl PreparedPreviewImages {
+    /// Decodes, downscales, Gaussian-blurs, and grades the playhead PNG strictly off the UI thread!
+    pub fn decode_off_thread(path: &Path, prev_mtime: Option<SystemTime>) -> Option<Self> {
+        let meta = std::fs::metadata(path).ok()?;
+        if meta.len() < 128 {
+            return None;
+        }
+        let mtime = meta.modified().ok();
+        if mtime.is_some() && mtime == prev_mtime {
+            return None;
+        }
+        let dyn_img = image::open(path).ok()?;
+        let base = dyn_img.thumbnail(256, 144).to_rgba8();
+        if base.width() < 8 || base.height() < 8 {
+            return None;
+        }
+        let dyn_base = DynamicImage::ImageRgba8(base.clone());
+        let blurred = dyn_base.blur(5.2).to_rgba8();
+        let mut graded = dyn_base.adjust_contrast(26.0).to_rgba8();
+        for px in graded.pixels_mut() {
+            px[0] = (px[0] as f32 * 1.14).min(255.0) as u8;
+            px[1] = (px[1] as f32 * 1.03).min(255.0) as u8;
+            px[2] = (px[2] as f32 * 0.84) as u8;
+        }
+        let to_ci = |im: &RgbaImage| {
+            egui::ColorImage::from_rgba_unmultiplied([im.width() as usize, im.height() as usize], im.as_raw())
+        };
+        Some(Self {
+            raw: to_ci(&base),
+            blurred: to_ci(&blurred),
+            graded: to_ci(&graded),
+            mtime,
+        })
+    }
+}
+
 pub struct PreviewFrameBank {
     pub raw_tex: TextureHandle,
     pub blurred_tex: TextureHandle,
@@ -23,6 +66,15 @@ pub struct PreviewFrameBank {
 }
 
 impl PreviewFrameBank {
+    pub fn from_prepared(ctx: &egui::Context, prep: PreparedPreviewImages) -> Self {
+        Self {
+            raw_tex: ctx.load_texture("preview_raw", prep.raw, egui::TextureOptions::LINEAR),
+            blurred_tex: ctx.load_texture("preview_blur", prep.blurred, egui::TextureOptions::LINEAR),
+            graded_tex: ctx.load_texture("preview_grade", prep.graded, egui::TextureOptions::LINEAR),
+            last_mtime: prep.mtime,
+        }
+    }
+
     pub fn fallback(ctx: &egui::Context) -> Self {
         // Generate a tasteful cinematic dark-amber studio reference frame (240x135) when no Premiere sequence is open
         let (w, h) = (240u32, 135u32);
@@ -49,6 +101,7 @@ impl PreviewFrameBank {
         Self::from_rgba_image(ctx, img, None)
     }
 
+    #[allow(dead_code)]
     pub fn try_load_from_disk(ctx: &egui::Context, path: &Path, prev_mtime: Option<SystemTime>) -> Option<Self> {
         let meta = std::fs::metadata(path).ok()?;
         let mtime = meta.modified().ok();
@@ -111,7 +164,7 @@ pub fn draw_effect_preview(
         0.45_f32
     };
     let wave = (t * std::f32::consts::TAU).sin() * 0.5 + 0.5; // 0..1 smooth oscillation
-    let name_low = item.entry.name.to_lowercase();
+    let name_low = item.entry.name_lower();
 
     // Audio items show dynamic multi-band waveform over dimmed clip backdrop
     if matches!(

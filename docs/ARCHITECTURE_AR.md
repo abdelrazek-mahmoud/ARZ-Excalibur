@@ -2,13 +2,14 @@
 
 ## المعمارية الهندسية الهجينة (`Rust Native Core` + `CEP Thin Bridge`)
 
-صُمم **`ARZ-Excalibur`** بلغة **Rust** لتوفير سرعة استجابة أقل من `2ms` واستهلاك ذاكرة منخفض جداً مقارنة بالإضافات التقليدية المعتمدة بالكامل على المتصفحات المدمجة:
+صُمم **`ARZ-Excalibur`** بلغة **Rust** لتوفير سرعة استجابة أقل من `2ms` واستهلاك ذاكرة منخفض جداً حتى مع ملفات بريسيت تتجاوز `1 GB`:
 
 1. **النواة الأصلية (`ARZ-Excalibur.exe` — Rust):**
-   - **`src/win32_input.rs`:** خطاف لوحة مفاتيح منخفض المستوى (`WH_KEYBOARD_LL`) مقيد بنافذة Premiere Pro النشطة، مع محرك نقر مباشر على شريط القوائم (`GetMenu` / `WM_COMMAND`) ومحاكاة الاختصارات (`SendInput`).
-   - **`src/preview_renderer.rs`:** محرك معاينة بصرية بسرعة `60 FPS` يسحب الفريم الفعلي تحت المؤشر من التايملاين ويعرض تأثير الفلاتر والانتقالات حياً داخل شبكة مربعات ثلاثية الأعمدة (`3-Column Grid`).
-   - **`src/premiere_presets.rs`:** محلل XML فائق السرعة (`quick-xml`) لملفات البريسيت `.prfpset` مع مراقبة التعديلات اللحظية (`notify`).
+   - **`src/win32_input.rs`:** محرك اختصارات ثلاثي الطبقات (`WH_KEYBOARD_LL` + `RegisterHotKey` المقيد بنافذة بريمير + `GetAsyncKeyState`) مع إيقاظ لحظي للنوافذ المخفية وتفاعل مباشر مع شريط القوائم (`GetMenu` / `WM_COMMAND`).
+   - **`src/premiere_presets.rs`:** محلل XML متدفق (`BufReader` + `quick-xml`) يتخطى البيانات الثنائية الضخمة، يدعم بريسيتات الاختصارات والصوت والانتقالات وبريسيتات Adobe المدمجة (`Factory Presets` و`Lumetri Presets`)، مع حفظ كاش فوري في `%APPDATA%\ARZ-Excalibur\presets_cache_v2.json`.
+   - **`src/catalog.rs` & `src/search.rs`:** فهرس أوامر وفلاتر متكامل يدمج القاموس المدمج مع القائمة الحية المسحوبة من Premiere Pro (`QE DOM`)، ومحرك بحث بدون تخصيص ذاكرة متكرر.
+   - **`src/preview_renderer.rs` & `src/main.rs`:** شبكة كروت افتراضية (`Virtualized 3-Column Grid` عبر `show_rows`) ترسم الصفوف المرئية فقط بسرعة `60 FPS` مع معالجة فريم التايملاين في خيط خلفي مستقل تماماً عن الكتابة.
    - **`src/math_expr.rs` & `src/macro_engine.rs`:** حاسبة القيم النسبية (`+`, `-`, `*`, `/`, `%`) ومشغل أوامر الماكرو المتسلسلة.
 2. **جسر ولوحة التحكم داخل Premiere Pro (`premiere-bridge/com.arz.excalibur.bridge`):**
-   - **`client/bridge.js` & `host/arz_premiere.jsx`:** يدير تشغيل وإغلاق المحرك تلقائياً مع فتح وإغلاق Premiere Pro، وينفذ الأوامر عبر `Official DOM` و`QE DOM` على منفذ محلي مغلق (`127.0.0.1:49872`).
-   - **`client/settings.html`:** لوحة تحكم متكاملة بتبويبين (`Commands & Macros` و`General Settings`) بهوية **Noir & Brass** لتخصيص الاختصارات وبناء الماكرو وإظهار أو إخفاء الأوامر.
+   - **`client/bridge.js` & `host/arz_premiere.jsx`:** يدير تشغيل وإغلاق المحرك تلقائياً مع Premiere Pro، ويزامن كل الفلاتر والإضافات الخارجية والانتقالات حياً عبر `qe.project.get*List()` على المنفذ المحلي `127.0.0.1:49872`.
+   - **`client/settings.html`:** لوحة تحكم متكاملة بتبويبين (`Commands & Macros` و`General Settings`) بهوية **Noir & Brass**.

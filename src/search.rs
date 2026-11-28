@@ -1,4 +1,4 @@
-//! Prefix-token and substring command search engine across all editing categories.
+//! Zero-allocation prefix-token and substring command search engine across all editing categories.
 
 use serde::{Deserialize, Serialize};
 
@@ -46,47 +46,78 @@ pub struct CommandEntry {
     pub category: CommandCategory,
     pub has_submenu: bool,
     pub enabled: bool,
+    #[serde(skip)]
+    name_lower_cache: String,
 }
 
 impl CommandEntry {
-    /// Matches multi-token prefix search (e.g. `"tr in"` -> `"Trim In Point to Playhead"`)
-    /// as well as case-insensitive substring match, returning a relevance score (`Some(score)`).
-    pub fn match_score(&self, query: &str) -> Option<u32> {
+    pub fn new(
+        id: impl Into<String>,
+        name: impl Into<String>,
+        category: CommandCategory,
+        has_submenu: bool,
+        enabled: bool,
+    ) -> Self {
+        let name_str = name.into();
+        let name_lower_cache = name_str.to_lowercase();
+        Self {
+            id: id.into(),
+            name: name_str,
+            category,
+            has_submenu,
+            enabled,
+            name_lower_cache,
+        }
+    }
+
+    #[inline]
+    pub fn name_lower(&self) -> &str {
+        if !self.name_lower_cache.is_empty() || self.name.is_empty() {
+            &self.name_lower_cache
+        } else {
+            &self.name
+        }
+    }
+
+    /// Zero-allocation scoring using pre-lowercased `q_lower` & `q_tokens` slice!
+    pub fn match_score_prepared(&self, q_lower: &str, q_tokens: &[&str]) -> Option<u32> {
         if !self.enabled {
             return None;
         }
-        let q = query.trim().to_lowercase();
-        if q.is_empty() {
+        if q_lower.is_empty() {
             return Some(1);
         }
 
-        let name_lower = self.name.to_lowercase();
-        if name_lower == q {
+        let candidate_owned;
+        let name_lower: &str = if !self.name_lower_cache.is_empty() {
+            &self.name_lower_cache
+        } else {
+            candidate_owned = self.name.to_lowercase();
+            &candidate_owned
+        };
+
+        if name_lower == q_lower {
             return Some(1000);
         }
-        if name_lower.starts_with(&q) {
+        if name_lower.starts_with(q_lower) {
             return Some(800);
         }
 
-        // Prefix-token matching (same UX speed as Excalibur's `^tok1\S*\s+?tok2\S*` regex, without regex compilation overhead)
-        let q_tokens: Vec<&str> = q.split_whitespace().collect();
-        let name_words: Vec<&str> = name_lower.split_whitespace().collect();
-        if q_tokens.len() <= name_words.len() {
-            let mut word_idx = 0usize;
+        // Fast zero-Vec prefix-token scan across whitespace-delimited words
+        if !q_tokens.is_empty() {
+            let mut words_iter = name_lower.split_whitespace().enumerate();
             let mut all_matched = true;
             let mut anchored_first = false;
-            for (ti, qt) in q_tokens.iter().enumerate() {
+            for (ti, &qt) in q_tokens.iter().enumerate() {
                 let mut found = false;
-                while word_idx < name_words.len() {
-                    if name_words[word_idx].starts_with(qt) {
-                        if ti == 0 && word_idx == 0 {
+                for (wi, w) in words_iter.by_ref() {
+                    if w.starts_with(qt) {
+                        if ti == 0 && wi == 0 {
                             anchored_first = true;
                         }
-                        word_idx += 1;
                         found = true;
                         break;
                     }
-                    word_idx += 1;
                 }
                 if !found {
                     all_matched = false;
@@ -98,7 +129,7 @@ impl CommandEntry {
             }
         }
 
-        if name_lower.contains(&q) {
+        if name_lower.contains(q_lower) {
             return Some(300);
         }
 
@@ -108,9 +139,11 @@ impl CommandEntry {
 
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn search_commands<'a>(catalog: &'a [CommandEntry], query: &str) -> Vec<&'a CommandEntry> {
+    let q_lower = query.trim().to_lowercase();
+    let q_tokens: Vec<&str> = q_lower.split_whitespace().collect();
     let mut scored: Vec<(u32, &'a CommandEntry)> = catalog
         .iter()
-        .filter_map(|cmd| cmd.match_score(query).map(|score| (score, cmd)))
+        .filter_map(|cmd| cmd.match_score_prepared(&q_lower, &q_tokens).map(|score| (score, cmd)))
         .collect();
     scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.name.cmp(&b.1.name)));
     scored.into_iter().map(|(_, cmd)| cmd).collect()

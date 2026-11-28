@@ -1,6 +1,7 @@
-//! Loopback-only (`127.0.0.1:49872`) JSON Bridge between `ARZ-Excalibur.exe` and
+//! Multi-threaded Loopback-only (`127.0.0.1:49872`) JSON Bridge between `ARZ-Excalibur.exe` and
 //! Premiere Pro's invisible `bridge.html` + full 2-Tab `settings.html` UI.
 
+use crate::catalog::{save_cached_host_inventory, PremiereHostInventory};
 use crate::macro_engine::UserMacro;
 use crate::premiere_presets::CompiledPremierePreset;
 use crate::search::CommandEntry;
@@ -15,7 +16,8 @@ use std::collections::VecDeque;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::{Arc, Mutex};
+use std::path::PathBuf;
+use std::sync::{mpsc::Sender, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -83,8 +85,11 @@ pub struct BridgeState {
     pub connected_ppro_version: Option<String>,
     pub catalog_snapshot: Vec<CommandEntry>,
     pub macros_snapshot: Vec<UserMacro>,
+    pub latest_host_inventory: Option<PremiereHostInventory>,
+    pub preset_refresh_tx: Option<Sender<(Option<PathBuf>, Option<PathBuf>)>>,
     pub reload_settings_flag: bool,
     pub reload_macros_flag: bool,
+    pub reload_inventory_flag: bool,
     pub last_poll_instant: Option<Instant>,
     pub shutdown_requested: bool,
 }
@@ -106,10 +111,13 @@ pub fn try_start_loopback_bridge_server(managed_by_premiere: bool) -> Option<Sha
     let state: SharedBridgeState = Arc::new(Mutex::new(BridgeState::default()));
     let state_clone = Arc::clone(&state);
 
+    // Spawn per-connection handler threads so slow/stalled sockets NEVER block `/poll` or UI!
     thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let state_req = Arc::clone(&state_clone);
-            let _ = handle_http_conn(stream, state_req);
+            thread::spawn(move || {
+                let _ = handle_http_conn(stream, state_req);
+            });
         }
     });
 
@@ -143,7 +151,7 @@ fn save_macros_file(macros: &[UserMacro]) -> Result<(), String> {
 
 /// Reads complete HTTP/1.1 headers + full `Content-Length` body so split TCP packets from CEF `fetch()` never truncate!
 fn read_full_http_request(stream: &mut TcpStream) -> std::io::Result<(String, String)> {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(600)));
     let mut data: Vec<u8> = Vec::with_capacity(4096);
     let mut chunk = [0u8; 8192];
     let mut header_end: Option<usize> = None;
@@ -177,7 +185,7 @@ fn read_full_http_request(stream: &mut TcpStream) -> std::io::Result<(String, St
                 break;
             }
         }
-        if data.len() > 2 * 1024 * 1024 {
+        if data.len() > 4 * 1024 * 1024 {
             break;
         }
     }
@@ -204,36 +212,72 @@ fn handle_http_conn(mut stream: TcpStream, state: SharedBridgeState) -> std::io:
     }
 
     let json_resp = if first_line.starts_with("GET /poll") {
-        let mut guard = state.lock().unwrap();
-        guard.last_poll_instant = Some(Instant::now());
-        if let Some(ver_idx) = first_line.find("ver=") {
-            let ver = first_line[ver_idx + 4..]
-                .split_whitespace()
-                .next()
-                .unwrap_or("")
-                .to_string();
-            if !ver.is_empty() {
-                guard.connected_ppro_version = Some(ver);
+        let cmds: Vec<PremiereCommand> = {
+            let mut guard = state.lock().unwrap();
+            guard.last_poll_instant = Some(Instant::now());
+            if let Some(ver_idx) = first_line.find("ver=") {
+                let ver = first_line[ver_idx + 4..]
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or("")
+                    .to_string();
+                if !ver.is_empty() {
+                    guard.connected_ppro_version = Some(ver);
+                }
             }
-        }
-        let cmds: Vec<PremiereCommand> = guard.pending_commands.drain(..).collect();
+            guard.pending_commands.drain(..).collect()
+        };
         serde_json::to_string(&cmds).unwrap_or_else(|_| "[]".into())
+    } else if first_line.starts_with("POST /host_inventory") {
+        if let Ok(inv) = serde_json::from_str::<PremiereHostInventory>(body.trim()) {
+            save_cached_host_inventory(&inv);
+            let p_opt = if !inv.pref_path.is_empty() {
+                Some(PathBuf::from(&inv.pref_path))
+            } else {
+                None
+            };
+            let a_opt = if !inv.app_path.is_empty() {
+                Some(PathBuf::from(&inv.app_path))
+            } else {
+                None
+            };
+            let tx_opt = if let Ok(mut guard) = state.lock() {
+                guard.latest_host_inventory = Some(inv);
+                guard.reload_inventory_flag = true;
+                guard.preset_refresh_tx.clone()
+            } else {
+                None
+            };
+            if let Some(tx) = tx_opt {
+                let _ = tx.send((p_opt, a_opt));
+            }
+            r#"{"ok":true}"#.to_string()
+        } else {
+            r#"{"ok":false,"error":"Invalid host inventory JSON"}"#.to_string()
+        }
     } else if first_line.starts_with("GET /state") {
         let settings = load_settings();
-        let guard = state.lock().unwrap();
+        let (catalog, macros, ver) = {
+            let guard = state.lock().unwrap();
+            (
+                guard.catalog_snapshot.clone(),
+                guard.macros_snapshot.clone(),
+                guard.connected_ppro_version.clone(),
+            )
+        };
         #[derive(Serialize)]
-        struct FullState<'a> {
+        struct FullState {
             settings: AppSettings,
-            catalog: &'a [CommandEntry],
-            macros: &'a [UserMacro],
-            connected_ppro_version: &'a Option<String>,
+            catalog: Vec<CommandEntry>,
+            macros: Vec<UserMacro>,
+            connected_ppro_version: Option<String>,
             hook_tid: u32,
         }
         serde_json::to_string(&FullState {
             settings,
-            catalog: &guard.catalog_snapshot,
-            macros: &guard.macros_snapshot,
-            connected_ppro_version: &guard.connected_ppro_version,
+            catalog,
+            macros,
+            connected_ppro_version: ver,
             hook_tid: hook_pump_thread_id(),
         })
         .unwrap_or_else(|_| "{}".into())

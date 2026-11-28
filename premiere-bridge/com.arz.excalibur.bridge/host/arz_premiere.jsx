@@ -142,6 +142,51 @@ $.arzExcalibur = (function () {
         return { ok: true, applied: applied };
     }
 
+    function qeListToArray(list) {
+        var out = [];
+        if (!list) return out;
+        try {
+            if (typeof list.length === "number") {
+                for (var i = 0; i < list.length; i++) {
+                    if (list[i]) out.push(String(list[i]));
+                }
+            } else if (typeof list.numItems === "number") {
+                for (var j = 0; j < list.numItems; j++) {
+                    var item = list[j] !== undefined ? list[j] : (list.getItemAt ? list.getItemAt(j) : null);
+                    if (item) out.push(String(item.name || item));
+                }
+            }
+        } catch (_e) {}
+        return out;
+    }
+
+    function getHostInventory() {
+        var q = ensureQE();
+        var prefPath = "";
+        var appPath = "";
+        try { prefPath = String(app.getAppPrefPath || ""); } catch (_e1) {}
+        try { appPath = String(app.path || ""); } catch (_e2) {}
+
+        var vFx = [];
+        var aFx = [];
+        var vTr = [];
+        var aTr = [];
+        try { if (q && q.project && q.project.getVideoEffectList) vFx = qeListToArray(q.project.getVideoEffectList()); } catch (_e3) {}
+        try { if (q && q.project && q.project.getAudioEffectList) aFx = qeListToArray(q.project.getAudioEffectList()); } catch (_e4) {}
+        try { if (q && q.project && q.project.getVideoTransitionList) vTr = qeListToArray(q.project.getVideoTransitionList()); } catch (_e5) {}
+        try { if (q && q.project && q.project.getAudioTransitionList) aTr = qeListToArray(q.project.getAudioTransitionList()); } catch (_e6) {}
+
+        return {
+            ok: true,
+            pref_path: prefPath,
+            app_path: appPath,
+            video_effects: vFx,
+            audio_effects: aFx,
+            video_transitions: vTr,
+            audio_transitions: aTr
+        };
+    }
+
     function applyCompiledPreset(cmd) {
         var preset = cmd.preset;
         if (!preset || !preset.effects) return { ok: false, error: "Invalid preset" };
@@ -150,18 +195,30 @@ $.arzExcalibur = (function () {
         var applied = forEachSelectedQEClip(preset.is_video, function (qClip, dClip) {
             for (var e = 0; e < preset.effects.length; e++) {
                 var fx = preset.effects[e];
-                var fxObj = preset.is_video
-                    ? q.project.getVideoEffectByName(fx.display_name)
-                    : q.project.getAudioEffectByName(fx.display_name);
+                var lookupName = fx.display_name || fx.match_name;
+                if (fx.is_transition) {
+                    var trObj = fx.is_video
+                        ? (q.project.getVideoTransitionByName(lookupName) || (fx.match_name ? q.project.getVideoTransitionByName(fx.match_name) : null))
+                        : (q.project.getAudioTransitionByName(lookupName) || (fx.match_name ? q.project.getAudioTransitionByName(fx.match_name) : null));
+                    if (trObj) {
+                        if (fx.is_video) qClip.addVideoTransition(trObj);
+                        else qClip.addAudioTransition(trObj);
+                    }
+                    continue;
+                }
+
+                var fxObj = fx.is_video
+                    ? (q.project.getVideoEffectByName(lookupName) || (fx.match_name ? q.project.getVideoEffectByName(fx.match_name) : null))
+                    : (q.project.getAudioEffectByName(lookupName) || (fx.match_name ? q.project.getAudioEffectByName(fx.match_name) : null));
                 if (fxObj) {
-                    if (preset.is_video) qClip.addVideoEffect(fxObj);
+                    if (fx.is_video) qClip.addVideoEffect(fxObj);
                     else qClip.addAudioEffect(fxObj);
                 }
 
                 // Apply parameter values onto newly added component
                 for (var c = dClip.components.numItems - 1; c >= 0; c--) {
                     var comp = dClip.components[c];
-                    if (comp.matchName === fx.match_name || comp.displayName === fx.display_name) {
+                    if (comp.matchName === fx.match_name || (fx.display_name && comp.displayName === fx.display_name)) {
                         for (var pi = 0; pi < fx.params.length; pi++) {
                             var pRecipe = fx.params[pi];
                             for (var dp = 0; dp < comp.properties.numItems; dp++) {
@@ -310,6 +367,7 @@ $.arzExcalibur = (function () {
             var cmd = JSON.parse(jsonStr);
             var out;
             switch (cmd.action) {
+                case "get_host_inventory": out = getHostInventory(); break;
                 case "capture_preview_frame": out = capturePreviewFrame(cmd); break;
                 case "set_clip_property": out = setClipProperty(cmd); break;
                 case "apply_effect": out = applyEffect(cmd); break;

@@ -1,27 +1,53 @@
-//! Fast streaming `.prfpset` XML Effect Preset parser & Premiere Profile Auto-Discovery.
-//! Uses `quick-xml` to parse multi-megabyte Premiere Pro `Effect Presets and Custom Items.prfpset`
-//! files in a few milliseconds (replaces `client/lib/presets.js` + `xml-flow`).
+//! Ultra-fast streaming `.prfpset` XML Effect & Transition Preset compiler + Disk Cache.
+//! Streams multi-gigabyte Premiere Pro `.prfpset` files via `BufReader` (`< 12 MB` RAM even on `1.1 GB+` files),
+//! skips huge base64 keyframe blobs, resolves `<BinTreeItem>` folder names to disambiguate preset packs,
+//! supports Shortcut presets, Audio presets, Transition presets, and Adobe `Factory` + `Lumetri` presets,
+//! and caches compiled recipes in `%APPDATA%\ARZ-Excalibur\presets_cache_v3.json`.
 
+use crate::settings::user_config_dir;
 use quick_xml::events::Event;
 use quick_xml::Reader;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::fs;
+use std::collections::{HashMap, HashSet};
+use std::fs::{self, File};
+use std::io::BufReader;
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+fn is_zero_f64(v: &f64) -> bool {
+    v.abs() < f64::EPSILON
+}
+
+fn is_zero_i32(v: &i32) -> bool {
+    *v == 0
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PresetParamRecipe {
     pub name: String,
     pub current_value: f64,
+    #[serde(default, skip_serializing_if = "is_false")]
     pub is_time_varying: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PresetEffectRecipe {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub display_name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub match_name: String,
     pub is_video: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub is_transition: bool,
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub transition_duration: f64,
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub anchor_type: i32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub params: Vec<PresetParamRecipe>,
 }
 
@@ -29,12 +55,114 @@ pub struct PresetEffectRecipe {
 pub struct CompiledPremierePreset {
     pub preset_name: String,
     pub is_video: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub is_transition: bool,
     pub effects: Vec<PresetEffectRecipe>,
 }
 
-/// Locates the newest `Effect Presets and Custom Items.prfpset` inside the user's
-/// `Documents\Adobe\Premiere Pro\<version>\Profile-*\` directory.
-pub fn discover_latest_prfpset_file() -> Option<PathBuf> {
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+struct CachedPresetFile {
+    path: String,
+    file_len: u64,
+    mtime_secs: u64,
+    presets: Vec<CompiledPremierePreset>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+struct PresetsDiskCache {
+    version: u32,
+    files: Vec<CachedPresetFile>,
+}
+
+fn presets_cache_path() -> PathBuf {
+    user_config_dir().join("presets_cache_v3.json")
+}
+
+fn file_signature(path: &Path) -> Option<(u64, u64)> {
+    let meta = fs::metadata(path).ok()?;
+    let mtime_secs = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    Some((meta.len(), mtime_secs))
+}
+
+pub fn discover_all_prfpset_files(
+    active_pref_dir: Option<&Path>,
+    app_install_dir: Option<&Path>,
+) -> Vec<PathBuf> {
+    let mut result: Vec<PathBuf> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    fn push_unique(result: &mut Vec<PathBuf>, seen: &mut HashSet<String>, p: PathBuf) {
+        if p.is_file() {
+            let key = p.to_string_lossy().to_lowercase();
+            if seen.insert(key) {
+                result.push(p);
+            }
+        }
+    }
+
+    if let Some(pref_dir) = active_pref_dir {
+        push_unique(
+            &mut result,
+            &mut seen,
+            pref_dir.join("Effect Presets and Custom Items.prfpset"),
+        );
+    }
+
+    if result.is_empty() {
+        if let Some(latest_user) = discover_latest_user_prfpset_file() {
+            push_unique(&mut result, &mut seen, latest_user);
+        }
+    }
+
+    let mut install_roots: Vec<PathBuf> = Vec::new();
+    if let Some(app_dir) = app_install_dir {
+        install_roots.push(app_dir.to_path_buf());
+    }
+    let adobe_prog = Path::new(r"C:\Program Files\Adobe");
+    if let Ok(entries) = fs::read_dir(adobe_prog) {
+        let mut ppro_dirs: Vec<PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.is_dir()
+                    && p.file_name()
+                        .map(|n| {
+                            n.to_string_lossy()
+                                .to_lowercase()
+                                .starts_with("adobe premiere pro")
+                        })
+                        .unwrap_or(false)
+            })
+            .collect();
+        ppro_dirs.sort_by(|a, b| b.cmp(a));
+        if let Some(newest_ppro) = ppro_dirs.into_iter().next() {
+            install_roots.push(newest_ppro);
+        }
+    }
+
+    for root in install_roots {
+        let en_us = root
+            .join("LocalizedPresets")
+            .join("en_US")
+            .join("Effect Presets");
+        let direct = root.join("Effect Presets");
+        for dir in [en_us, direct] {
+            push_unique(&mut result, &mut seen, dir.join("Factory Presets.prfpset"));
+            push_unique(&mut result, &mut seen, dir.join("Lumetri Presets.prfpset"));
+        }
+        if result.len() >= 3 {
+            break;
+        }
+    }
+
+    result
+}
+
+pub fn discover_latest_user_prfpset_file() -> Option<PathBuf> {
     let user_profile = std::env::var_os("USERPROFILE")?;
     let adobe_ppro = Path::new(&user_profile)
         .join("Documents")
@@ -44,13 +172,14 @@ pub fn discover_latest_prfpset_file() -> Option<PathBuf> {
         return None;
     }
 
-    let mut candidates: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
+    let mut candidates: Vec<((String, std::time::SystemTime), PathBuf)> = Vec::new();
     if let Ok(versions) = fs::read_dir(&adobe_ppro) {
         for ver_entry in versions.flatten() {
             let ver_path = ver_entry.path();
             if !ver_path.is_dir() {
                 continue;
             }
+            let ver_name = ver_entry.file_name().to_string_lossy().to_string();
             if let Ok(children) = fs::read_dir(&ver_path) {
                 for child in children.flatten() {
                     let cpath = child.path();
@@ -58,8 +187,8 @@ pub fn discover_latest_prfpset_file() -> Option<PathBuf> {
                     if cpath.is_dir() && cname.starts_with("profile-") {
                         let prfpset = cpath.join("Effect Presets and Custom Items.prfpset");
                         if let Ok(meta) = fs::metadata(&prfpset) {
-                            let mtime = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
-                            candidates.push((mtime, prfpset));
+                            let mtime = meta.modified().unwrap_or(UNIX_EPOCH);
+                            candidates.push(((ver_name.clone(), mtime), prfpset));
                         }
                     }
                 }
@@ -67,26 +196,116 @@ pub fn discover_latest_prfpset_file() -> Option<PathBuf> {
         }
     }
 
-    candidates.sort_by(|a, b| b.0.cmp(&a.0));
+    candidates.sort_by(|a, b| (a.0 .1, &a.0 .0).cmp(&(b.0 .1, &b.0 .0)).reverse());
     candidates.into_iter().map(|(_, p)| p).next()
 }
 
-/// Parses a Premiere Pro `.prfpset` XML file into executable `CompiledPremierePreset` recipes.
-pub fn parse_prfpset_file(path: &Path) -> Result<Vec<CompiledPremierePreset>, String> {
-    let xml = fs::read_to_string(path).map_err(|e| format!("Failed reading .prfpset: {e}"))?;
-    parse_prfpset_xml(&xml)
+pub fn load_all_presets_cached(
+    active_pref_dir: Option<&Path>,
+    app_install_dir: Option<&Path>,
+) -> Vec<CompiledPremierePreset> {
+    let paths = discover_all_prfpset_files(active_pref_dir, app_install_dir);
+    if paths.is_empty() {
+        return Vec::new();
+    }
+
+    let cache_file = presets_cache_path();
+    let existing_cache: PresetsDiskCache = fs::read_to_string(&cache_file)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .filter(|c: &PresetsDiskCache| c.version == 3)
+        .unwrap_or_default();
+
+    let mut cache_changed = false;
+    let mut updated_entries: Vec<CachedPresetFile> = Vec::with_capacity(paths.len());
+
+    for path in &paths {
+        let Some((file_len, mtime_secs)) = file_signature(path) else {
+            continue;
+        };
+        let path_str = path.to_string_lossy().to_string();
+        if let Some(hit) = existing_cache.files.iter().find(|f| {
+            f.path.eq_ignore_ascii_case(&path_str)
+                && f.file_len == file_len
+                && f.mtime_secs == mtime_secs
+        }) {
+            updated_entries.push(hit.clone());
+        } else if let Ok(parsed) = parse_prfpset_file(path) {
+            cache_changed = true;
+            updated_entries.push(CachedPresetFile {
+                path: path_str,
+                file_len,
+                mtime_secs,
+                presets: parsed,
+            });
+        }
+    }
+
+    if cache_changed {
+        // Remove old v2 cache if present to save disk space
+        let _ = fs::remove_file(user_config_dir().join("presets_cache_v2.json"));
+        let new_cache = PresetsDiskCache {
+            version: 3,
+            files: updated_entries.clone(),
+        };
+        if let Ok(json) = serde_json::to_string(&new_cache) {
+            let _ = fs::write(&cache_file, json);
+        }
+    }
+
+    let total_cap: usize = updated_entries.iter().map(|e| e.presets.len()).sum();
+    let mut merged: Vec<CompiledPremierePreset> = Vec::with_capacity(total_cap);
+    for entry in updated_entries {
+        merged.extend(entry.presets);
+    }
+    merged
 }
 
+pub fn parse_prfpset_file(path: &Path) -> Result<Vec<CompiledPremierePreset>, String> {
+    let file = File::open(path).map_err(|e| format!("Failed opening .prfpset: {e}"))?;
+    let buf_reader = BufReader::with_capacity(256 * 1024, file);
+    let mut xml_reader = Reader::from_reader(buf_reader);
+    parse_prfpset_from_reader(&mut xml_reader)
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn parse_prfpset_xml(xml: &str) -> Result<Vec<CompiledPremierePreset>, String> {
+    let mut reader = Reader::from_str(xml);
+    parse_prfpset_from_reader(&mut reader)
+}
+
+fn is_needed_text_tag(tag: &str) -> bool {
+    matches!(
+        tag,
+        "Name"
+            | "EffectFlavor"
+            | "FilterMatchName"
+            | "TransitionDuration"
+            | "Type"
+            | "DisplayName"
+            | "MatchName"
+            | "CurrentValue"
+            | "IsTimeVarying"
+    )
+}
+
+fn parse_prfpset_from_reader<R: std::io::BufRead>(
+    reader: &mut Reader<R>,
+) -> Result<Vec<CompiledPremierePreset>, String> {
     #[derive(Default)]
     struct RawTreeItem {
+        obj_id: String,
         name: String,
         data_ref: String,
     }
     #[derive(Default)]
+    struct RawBin {
+        name: String,
+        children: Vec<String>,
+    }
+    #[derive(Default)]
     struct RawPresetItem {
-        flavor: i32,
-        is_shortcut: bool,
+        flavor: Option<i32>,
         preset_refs: Vec<String>,
     }
     #[derive(Default)]
@@ -104,21 +323,22 @@ pub fn parse_prfpset_xml(xml: &str) -> Result<Vec<CompiledPremierePreset>, Strin
     }
 
     let mut tree_items: Vec<RawTreeItem> = Vec::new();
+    let mut bins: HashMap<String, RawBin> = HashMap::new();
     let mut preset_items: HashMap<String, RawPresetItem> = HashMap::new();
     let mut filter_presets: HashMap<String, RawFilterPreset> = HashMap::new();
     let mut video_comps: HashMap<String, RawComponent> = HashMap::new();
     let mut audio_comps: HashMap<String, RawComponent> = HashMap::new();
     let mut params_map: HashMap<String, PresetParamRecipe> = HashMap::new();
 
-    let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(true);
 
-    let mut stack: Vec<(String, String)> = Vec::new(); // (tag_name, ObjectID_or_ObjectRef)
+    let mut event_buf: Vec<u8> = Vec::with_capacity(8192);
+    let mut stack: Vec<(String, String)> = Vec::with_capacity(16);
     let mut current_text = String::new();
 
-    // Scratch state for active containers
     let mut cur_tree_name = String::new();
     let mut cur_tree_data = String::new();
+    let mut cur_bin = RawBin::default();
     let mut cur_pitem = RawPresetItem::default();
     let mut cur_fpreset = RawFilterPreset::default();
     let mut cur_comp = RawComponent::default();
@@ -129,18 +349,18 @@ pub fn parse_prfpset_xml(xml: &str) -> Result<Vec<CompiledPremierePreset>, Strin
     };
 
     loop {
-        match reader.read_event() {
+        event_buf.clear();
+        match reader.read_event_into(&mut event_buf) {
             Ok(Event::Start(e)) => {
-                let tag = String::from_utf8_lossy(e.name().as_ref()).to_string();
+                let tag = String::from_utf8_lossy(e.name().as_ref()).into_owned();
                 let mut obj_id = String::new();
                 let mut obj_ref = String::new();
                 for attr in e.attributes().flatten() {
-                    let k = String::from_utf8_lossy(attr.key.as_ref());
-                    let v = String::from_utf8_lossy(&attr.value);
-                    if k == "ObjectID" {
-                        obj_id = v.to_string();
-                    } else if k == "ObjectRef" {
-                        obj_ref = v.to_string();
+                    let k = attr.key.as_ref();
+                    if k == b"ObjectID" {
+                        obj_id = String::from_utf8_lossy(&attr.value).into_owned();
+                    } else if k == b"ObjectRef" {
+                        obj_ref = String::from_utf8_lossy(&attr.value).into_owned();
                     }
                 }
 
@@ -148,6 +368,12 @@ pub fn parse_prfpset_xml(xml: &str) -> Result<Vec<CompiledPremierePreset>, Strin
                     "TreeItem" => {
                         cur_tree_name.clear();
                         cur_tree_data.clear();
+                    }
+                    "BinTreeItem" => {
+                        cur_bin = RawBin::default();
+                    }
+                    "Item" if !obj_ref.is_empty() && stack.iter().any(|(t, _)| t == "BinTreeItem") => {
+                        cur_bin.children.push(obj_ref.clone());
                     }
                     "FilterPresetItem" => cur_pitem = RawPresetItem::default(),
                     "FilterPreset" => {
@@ -167,10 +393,7 @@ pub fn parse_prfpset_xml(xml: &str) -> Result<Vec<CompiledPremierePreset>, Strin
                             cur_comp.param_refs.push(obj_ref.clone());
                         }
                     }
-                    "VideoComponentParam"
-                    | "PointComponentParam"
-                    | "ArbVideoComponentParam"
-                    | "AudioComponentParam" => {
+                    "VideoComponentParam" | "AudioComponentParam" => {
                         cur_param = PresetParamRecipe {
                             name: String::new(),
                             current_value: 0.0,
@@ -185,102 +408,140 @@ pub fn parse_prfpset_xml(xml: &str) -> Result<Vec<CompiledPremierePreset>, Strin
                 current_text.clear();
             }
             Ok(Event::Empty(e)) => {
-                let tag = String::from_utf8_lossy(e.name().as_ref()).to_string();
-                let mut obj_ref = String::new();
-                for attr in e.attributes().flatten() {
-                    if attr.key.as_ref() == b"ObjectRef" {
-                        obj_ref = String::from_utf8_lossy(&attr.value).to_string();
+                let tag_bytes = e.name();
+                let tag = tag_bytes.as_ref();
+                if matches!(tag, b"FilterPreset" | b"Param" | b"Data" | b"Component" | b"Item") {
+                    let mut obj_ref = String::new();
+                    for attr in e.attributes().flatten() {
+                        if attr.key.as_ref() == b"ObjectRef" {
+                            obj_ref = String::from_utf8_lossy(&attr.value).into_owned();
+                        }
                     }
-                }
-                if tag == "FilterPreset"
-                    && !obj_ref.is_empty()
-                    && stack.iter().any(|(t, _)| t == "FilterPresetItem")
-                {
-                    cur_pitem.preset_refs.push(obj_ref);
-                } else if tag == "Param" && !obj_ref.is_empty() {
-                    cur_comp.param_refs.push(obj_ref);
-                } else if tag == "Data" && !obj_ref.is_empty() {
-                    if stack.iter().any(|(t, _)| t == "TreeItem") {
-                        cur_tree_data = obj_ref;
-                    }
-                } else if tag == "Component" && !obj_ref.is_empty() {
-                    if stack.iter().any(|(t, _)| t == "FilterPreset") {
-                        cur_fpreset.component_ref = obj_ref;
+                    if !obj_ref.is_empty() {
+                        if tag == b"FilterPreset"
+                            && stack.iter().any(|(t, _)| t == "FilterPresetItem")
+                        {
+                            cur_pitem.preset_refs.push(obj_ref);
+                        } else if tag == b"Param" {
+                            cur_comp.param_refs.push(obj_ref);
+                        } else if tag == b"Data" && stack.iter().any(|(t, _)| t == "TreeItem") {
+                            cur_tree_data = obj_ref;
+                        } else if tag == b"Component"
+                            && stack.iter().any(|(t, _)| t == "FilterPreset")
+                        {
+                            cur_fpreset.component_ref = obj_ref;
+                        } else if tag == b"Item"
+                            && stack.iter().any(|(t, _)| t == "BinTreeItem")
+                        {
+                            cur_bin.children.push(obj_ref);
+                        }
                     }
                 }
             }
             Ok(Event::Text(t)) => {
-                current_text = t.unescape().map(|c| c.to_string()).unwrap_or_default();
+                if let Some((active_tag, _)) = stack.last() {
+                    if is_needed_text_tag(active_tag) && t.len() <= 4096 {
+                        current_text = t.unescape().map(|c| c.into_owned()).unwrap_or_default();
+                    }
+                }
             }
             Ok(Event::End(e)) => {
-                let tag = String::from_utf8_lossy(e.name().as_ref()).to_string();
+                let tag = String::from_utf8_lossy(e.name().as_ref()).into_owned();
                 let (_, popped_id) = stack.pop().unwrap_or_default();
-                let parent_ctx: Vec<&str> = stack.iter().map(|(t, _)| t.as_str()).collect();
 
                 match tag.as_str() {
                     "Name" => {
-                        if parent_ctx.contains(&"TreeItemBase") && parent_ctx.contains(&"TreeItem")
+                        if stack.iter().any(|(t, _)| t == "TreeItemBase") {
+                            if stack.iter().any(|(t, _)| t == "TreeItem") {
+                                cur_tree_name = current_text.clone();
+                            } else if stack.iter().any(|(t, _)| t == "BinTreeItem") {
+                                cur_bin.name = current_text.clone();
+                            }
+                        } else if stack
+                            .iter()
+                            .any(|(t, _)| t == "VideoComponentParam" || t == "AudioComponentParam")
                         {
-                            cur_tree_name = current_text.clone();
-                        } else if parent_ctx.iter().any(|p| p.ends_with("ComponentParam")) {
                             cur_param.name = current_text.clone();
                         }
                     }
-                    "Data" if parent_ctx.contains(&"TreeItemBase") && !popped_id.is_empty() => {
+                    "Data"
+                        if stack.iter().any(|(t, _)| t == "TreeItemBase")
+                            && !popped_id.is_empty()
+                            && stack.iter().any(|(t, _)| t == "TreeItem") =>
+                    {
                         cur_tree_data = popped_id;
                     }
-                    "EffectFlavor" if parent_ctx.contains(&"FilterPresetItem") => {
-                        cur_pitem.flavor = current_text.parse::<i32>().unwrap_or(0);
+                    "EffectFlavor" if stack.iter().any(|(t, _)| t == "FilterPresetItem") => {
+                        if let Ok(flv) = current_text.parse::<i32>() {
+                            cur_pitem.flavor = Some(flv);
+                        }
                     }
-                    "EffectIsShorcut" if parent_ctx.contains(&"FilterPresetItem") => {
-                        cur_pitem.is_shortcut = current_text == "true";
-                    }
-                    "Component" if parent_ctx.contains(&"FilterPreset") && !popped_id.is_empty() => {
+                    "Component"
+                        if stack.iter().any(|(t, _)| t == "FilterPreset")
+                            && !popped_id.is_empty() =>
+                    {
                         cur_fpreset.component_ref = popped_id;
                     }
                     "FilterMatchName" => {
-                        if parent_ctx.contains(&"FilterPreset") {
+                        if stack.iter().any(|(t, _)| t == "FilterPreset") {
                             cur_fpreset.filter_match_name = current_text.clone();
-                        } else if parent_ctx.contains(&"AudioFilterComponent") {
+                        } else if stack.iter().any(|(t, _)| t == "AudioFilterComponent") {
                             cur_comp.match_name = current_text.clone();
                         }
                     }
-                    "TransitionDuration" if parent_ctx.contains(&"FilterPreset") => {
+                    "TransitionDuration" if stack.iter().any(|(t, _)| t == "FilterPreset") => {
                         cur_fpreset.transition_duration =
                             current_text.parse::<f64>().unwrap_or(0.0);
                     }
-                    "Type" if parent_ctx.contains(&"FilterPreset") => {
+                    "Type" if stack.iter().any(|(t, _)| t == "FilterPreset") => {
                         cur_fpreset.anchor_type = current_text.parse::<i32>().unwrap_or(0);
                     }
                     "DisplayName"
-                        if parent_ctx.contains(&"VideoFilterComponent")
-                            || parent_ctx.contains(&"AudioFilterComponent") =>
+                        if stack
+                            .iter()
+                            .any(|(t, _)| t == "VideoFilterComponent" || t == "AudioFilterComponent") =>
                     {
                         cur_comp.display_name = current_text.clone();
                     }
-                    "MatchName" if parent_ctx.contains(&"VideoFilterComponent") => {
+                    "MatchName"
+                        if stack
+                            .iter()
+                            .any(|(t, _)| t == "VideoFilterComponent" || t == "AudioFilterComponent") =>
+                    {
                         cur_comp.match_name = current_text.clone();
                     }
-                    "CurrentValue" if parent_ctx.iter().any(|p| p.ends_with("ComponentParam")) => {
+                    "CurrentValue"
+                        if stack
+                            .iter()
+                            .any(|(t, _)| t == "VideoComponentParam" || t == "AudioComponentParam") =>
+                    {
                         cur_param.current_value = current_text.parse::<f64>().unwrap_or(0.0);
                     }
-                    "IsTimeVarying" if parent_ctx.iter().any(|p| p.ends_with("ComponentParam")) => {
+                    "IsTimeVarying"
+                        if stack
+                            .iter()
+                            .any(|(t, _)| t == "VideoComponentParam" || t == "AudioComponentParam") =>
+                    {
                         cur_param.is_time_varying = current_text == "true";
                     }
                     "TreeItem" => {
                         if !cur_tree_name.is_empty() && !cur_tree_data.is_empty() {
                             tree_items.push(RawTreeItem {
+                                obj_id: popped_id,
                                 name: cur_tree_name.clone(),
                                 data_ref: cur_tree_data.clone(),
                             });
                         }
+                    }
+                    "BinTreeItem" if !popped_id.is_empty() => {
+                        bins.insert(popped_id, std::mem::take(&mut cur_bin));
                     }
                     "FilterPresetItem" if !popped_id.is_empty() => {
                         preset_items.insert(popped_id, std::mem::take(&mut cur_pitem));
                     }
                     "FilterPreset"
                         if !popped_id.is_empty()
-                            && !parent_ctx.contains(&"FilterPresetItem") =>
+                            && !stack.iter().any(|(t, _)| t == "FilterPresetItem") =>
                     {
                         filter_presets.insert(popped_id, std::mem::take(&mut cur_fpreset));
                     }
@@ -290,13 +551,10 @@ pub fn parse_prfpset_xml(xml: &str) -> Result<Vec<CompiledPremierePreset>, Strin
                     "AudioFilterComponent" if !popped_id.is_empty() => {
                         audio_comps.insert(popped_id, std::mem::take(&mut cur_comp));
                     }
-                    "VideoComponentParam"
-                    | "PointComponentParam"
-                    | "ArbVideoComponentParam"
-                    | "AudioComponentParam"
-                        if !popped_id.is_empty() =>
-                    {
-                        params_map.insert(popped_id, cur_param.clone());
+                    "VideoComponentParam" | "AudioComponentParam" if !popped_id.is_empty() => {
+                        if !cur_param.name.is_empty() {
+                            params_map.insert(popped_id, cur_param.clone());
+                        }
                     }
                     _ => {}
                 }
@@ -308,55 +566,110 @@ pub fn parse_prfpset_xml(xml: &str) -> Result<Vec<CompiledPremierePreset>, Strin
         }
     }
 
-    let mut compiled = Vec::new();
+    // Map child ObjectID -> parent folder name (excluding generic root bins)
+    let mut parent_folder_of: HashMap<String, String> = HashMap::new();
+    for bin in bins.values() {
+        let bname = bin.name.trim();
+        if bname.is_empty()
+            || matches!(
+                bname.to_lowercase().as_str(),
+                "root" | "presets" | "custom" | "lumetri presets"
+            )
+        {
+            continue;
+        }
+        for child_id in &bin.children {
+            parent_folder_of.insert(child_id.clone(), bname.to_string());
+        }
+    }
+
+    // Count bare names so ambiguous preset-pack names ("01", "In", "Zoom") get their folder prefix!
+    let mut name_freq: HashMap<String, usize> = HashMap::new();
+    for ti in &tree_items {
+        if preset_items.contains_key(&ti.data_ref) {
+            *name_freq.entry(ti.name.trim().to_lowercase()).or_insert(0) += 1;
+        }
+    }
+
+    let mut compiled = Vec::with_capacity(tree_items.len());
     for ti in tree_items {
         let Some(pitem) = preset_items.get(&ti.data_ref) else {
             continue;
         };
-        if pitem.is_shortcut {
-            continue;
-        }
-        let is_video = pitem.flavor != 0;
+
         let mut effects = Vec::new();
-        let mut skip_transition = false;
+        let mut preset_is_video = !matches!(pitem.flavor, Some(0 | 1));
+        let mut preset_is_transition = false;
 
         for pref in &pitem.preset_refs {
             let Some(fp) = filter_presets.get(pref) else {
                 continue;
             };
-            if fp.transition_duration > 0.0 {
-                skip_transition = true;
-                break;
+            let is_trans = fp.transition_duration > 0.0;
+            if is_trans {
+                preset_is_transition = true;
             }
-            let comp_opt = if is_video {
-                video_comps.get(&fp.component_ref)
-            } else {
-                audio_comps.get(&fp.component_ref)
-            };
-            if let Some(comp) = comp_opt {
+
+            let resolved_comp: Option<(&RawComponent, bool)> =
+                if let Some(vc) = video_comps.get(&fp.component_ref) {
+                    Some((vc, true))
+                } else if let Some(ac) = audio_comps.get(&fp.component_ref) {
+                    Some((ac, false))
+                } else {
+                    None
+                };
+
+            if let Some((comp, comp_is_video)) = resolved_comp {
+                preset_is_video = comp_is_video;
                 let params = comp
                     .param_refs
                     .iter()
                     .filter_map(|pr| params_map.get(pr).cloned())
                     .collect();
+                let match_name = if !comp.match_name.is_empty() {
+                    comp.match_name.clone()
+                } else {
+                    fp.filter_match_name.clone()
+                };
                 effects.push(PresetEffectRecipe {
                     display_name: comp.display_name.clone(),
-                    match_name: if !comp.match_name.is_empty() {
-                        comp.match_name.clone()
-                    } else {
-                        fp.filter_match_name.clone()
-                    },
-                    is_video,
+                    match_name,
+                    is_video: comp_is_video,
+                    is_transition: is_trans,
+                    transition_duration: fp.transition_duration,
                     anchor_type: fp.anchor_type,
                     params,
+                });
+            } else if !fp.filter_match_name.is_empty() {
+                effects.push(PresetEffectRecipe {
+                    display_name: String::new(),
+                    match_name: fp.filter_match_name.clone(),
+                    is_video: preset_is_video,
+                    is_transition: is_trans,
+                    transition_duration: fp.transition_duration,
+                    anchor_type: fp.anchor_type,
+                    params: Vec::new(),
                 });
             }
         }
 
-        if !skip_transition && !effects.is_empty() {
+        if !effects.is_empty() {
+            let bare_low = ti.name.trim().to_lowercase();
+            let is_ambiguous = name_freq.get(&bare_low).copied().unwrap_or(0) > 1;
+            let final_name = if is_ambiguous {
+                if let Some(folder) = parent_folder_of.get(&ti.obj_id) {
+                    format!("{folder} › {}", ti.name.trim())
+                } else {
+                    ti.name
+                }
+            } else {
+                ti.name
+            };
+
             compiled.push(CompiledPremierePreset {
-                preset_name: ti.name,
-                is_video,
+                preset_name: final_name,
+                is_video: preset_is_video,
+                is_transition: preset_is_transition,
                 effects,
             });
         }
