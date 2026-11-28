@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 const AUDIO_MEDIA_UUID: &str = "80b8e3d5-6dca-4195-aefb-cb5f407ab009";
@@ -228,10 +229,14 @@ pub fn discover_latest_user_prfpset_file() -> Option<PathBuf> {
     candidates.into_iter().map(|(_, p)| p).next()
 }
 
+fn normalize_cache_path(s: &str) -> String {
+    s.replace('/', "\\").trim_end_matches('\\').to_lowercase()
+}
+
 pub fn load_all_presets_cached(
     active_pref_dir: Option<&Path>,
     app_install_dir: Option<&Path>,
-) -> Vec<CompiledPremierePreset> {
+) -> Vec<Arc<CompiledPremierePreset>> {
     let paths = discover_all_prfpset_files(active_pref_dir, app_install_dir);
     if paths.is_empty() {
         return Vec::new();
@@ -252,8 +257,9 @@ pub fn load_all_presets_cached(
             continue;
         };
         let path_str = path.to_string_lossy().to_string();
+        let norm_target = normalize_cache_path(&path_str);
         if let Some(hit) = existing_cache.files.iter().find(|f| {
-            f.path.eq_ignore_ascii_case(&path_str)
+            normalize_cache_path(&f.path) == norm_target
                 && f.file_len == file_len
                 && f.mtime_secs == mtime_secs
         }) {
@@ -282,9 +288,9 @@ pub fn load_all_presets_cached(
     }
 
     let total_cap: usize = updated_entries.iter().map(|e| e.presets.len()).sum();
-    let mut merged: Vec<CompiledPremierePreset> = Vec::with_capacity(total_cap);
+    let mut merged: Vec<Arc<CompiledPremierePreset>> = Vec::with_capacity(total_cap);
     for entry in updated_entries {
-        merged.extend(entry.presets);
+        merged.extend(entry.presets.into_iter().map(Arc::new));
     }
     merged
 }
@@ -368,6 +374,7 @@ fn parse_prfpset_from_reader<R: std::io::BufRead>(
     let mut params_map: HashMap<String, PresetParamRecipe> = HashMap::new();
 
     reader.config_mut().trim_text(true);
+    reader.config_mut().check_end_names = false;
 
     let mut event_buf: Vec<u8> = Vec::with_capacity(8192);
     let mut stack: Vec<(String, String)> = Vec::with_capacity(16);

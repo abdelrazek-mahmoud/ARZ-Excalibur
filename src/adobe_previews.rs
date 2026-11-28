@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
+use std::time::{Duration, Instant};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -46,6 +47,7 @@ pub struct AdobePreviewManager {
     video_req_tx: Sender<(String, PathBuf)>,
     video_ready_rx: Receiver<DecodedVideoClip>,
     requested_video_stem: Option<String>,
+    hover_settle_target: Option<(String, Instant)>,
     video_lru: VecDeque<DecodedVideoClip>,
     active_video_tex: Option<TextureHandle>,
     active_video_frame_key: (String, usize),
@@ -381,6 +383,7 @@ impl AdobePreviewManager {
             video_req_tx,
             video_ready_rx,
             requested_video_stem: None,
+            hover_settle_target: None,
             video_lru: VecDeque::new(),
             active_video_tex: None,
             active_video_frame_key: (String::new(), usize::MAX),
@@ -475,10 +478,21 @@ impl AdobePreviewManager {
                             }
                         }
                     } else if self.requested_video_stem.as_deref() != Some(asset.stem.as_str()) {
-                        self.requested_video_stem = Some(asset.stem.clone());
-                        let _ = self
-                            .video_req_tx
-                            .send((asset.stem.clone(), mp4_path.clone()));
+                        let settled = match &self.hover_settle_target {
+                            Some((st, since)) if st == &asset.stem => {
+                                since.elapsed() >= Duration::from_millis(85)
+                            }
+                            _ => {
+                                self.hover_settle_target = Some((asset.stem.clone(), Instant::now()));
+                                false
+                            }
+                        };
+                        if settled {
+                            self.requested_video_stem = Some(asset.stem.clone());
+                            let _ = self
+                                .video_req_tx
+                                .send((asset.stem.clone(), mp4_path.clone()));
+                        }
                     }
                 }
             }

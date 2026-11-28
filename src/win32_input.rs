@@ -1,11 +1,11 @@
-//! Native Win32 Process-Aware Foreground Detection, Own-PID Window Resolver (`EnumWindows`),
-//! Low-Level Keyboard Hook (`WH_KEYBOARD_LL`), Instant Hidden-Window Wakeup (`SW_SHOW` + `AttachThreadInput`
-//! + `GetDpiForWindow` + `InvalidateRect` + `egui::Context::request_repaint`), Synthetic Keystroke Sender (`SendInput`),
-//! and Direct Menu-Bar Clicker (`GetMenu` / `WM_COMMAND`).
+//! Native Win32 Process-Aware Foreground Detection (with `HWND` Caching & Zero-Syscall Fast Path),
+//! Own-PID Window Resolver (`EnumWindows`), Triple-Layer Premiere Hotkey Engine (`WH_KEYBOARD_LL` +
+//! Scoped `RegisterHotKey` + `GetAsyncKeyState`), Zero-Black-Bar Off-Screen Parking (`(-20000, -20000)`
+//! with `WS_EX_TOOLWINDOW` instead of `SW_HIDE`), and Same-Thread Focus/Positioning.
 
 use eframe::egui;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, Ordering};
-use std::sync::{mpsc, OnceLock};
+use std::sync::{mpsc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,6 +13,7 @@ pub enum ActiveHostApp {
     PremierePro,
     ArzPalette,
     ArzSettingsModal,
+    TransientOverlay,
     Other,
 }
 
@@ -34,6 +35,7 @@ static ALLOW_ANY_FOREGROUND_FOR_TEST: AtomicBool = AtomicBool::new(false);
 static HOOK_PUMP_TID: AtomicU32 = AtomicU32::new(0);
 static START_MONO: OnceLock<Instant> = OnceLock::new();
 static LAST_TOGGLE_MS: AtomicU64 = AtomicU64::new(0);
+static WINDOW_CLASS_CACHE: OnceLock<Mutex<(isize, ActiveHostApp, String)>> = OnceLock::new();
 
 fn monotonic_ms() -> u64 {
     START_MONO.get_or_init(Instant::now).elapsed().as_millis() as u64
@@ -47,14 +49,6 @@ fn try_claim_toggle_debounce() -> bool {
     }
     LAST_TOGGLE_MS.store(now, Ordering::SeqCst);
     true
-}
-
-#[derive(Debug, Clone)]
-enum RawHookSignal {
-    TogglePressed { fg_hwnd: isize },
-    ForceOpen,
-    CandidateDirect { vk: u16, ctrl: bool, alt: bool, shift: bool, fg_hwnd: isize },
-    Recorded { vk: u16, ctrl: bool, alt: bool, shift: bool },
 }
 
 pub fn set_allow_any_foreground_for_test(allow: bool) {
@@ -101,6 +95,14 @@ pub fn hook_pump_thread_id() -> u32 {
     HOOK_PUMP_TID.load(Ordering::SeqCst)
 }
 
+#[derive(Debug, Clone)]
+enum RawHookSignal {
+    TogglePressed { fg_hwnd: isize },
+    ForceOpen,
+    CandidateDirect { vk: u16, ctrl: bool, alt: bool, shift: bool, fg_hwnd: isize },
+    Recorded { vk: u16, ctrl: bool, alt: bool, shift: bool },
+}
+
 #[cfg(windows)]
 mod win_impl {
     use super::*;
@@ -122,12 +124,13 @@ mod win_impl {
     use windows::Win32::UI::WindowsAndMessaging::{
         BringWindowToTop, CallNextHookEx, DispatchMessageW, EnumWindows, GetAncestor,
         GetForegroundWindow, GetMenu, GetMenuItemCount, GetMenuItemID, GetMenuStringW, GetMessageW,
-        GetSubMenu, GetSystemMetrics, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
-        IsWindow, PostMessageW, PostThreadMessageW, SetForegroundWindow, SetWindowPos,
-        SetWindowsHookExW, ShowWindow, TranslateMessage, GA_ROOT, HMENU, HWND_TOPMOST,
-        KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, MF_BYPOSITION, MSG, SM_CXSCREEN, SM_CYSCREEN,
-        SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, WH_KEYBOARD_LL, WM_COMMAND, WM_HOTKEY, WM_KEYDOWN,
-        WM_SYSKEYDOWN, WM_USER,
+        GetSubMenu, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
+        GetWindowThreadProcessId, IsWindow, IsWindowVisible, PostMessageW, PostThreadMessageW,
+        SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, TranslateMessage,
+        GA_ROOT, GWL_EXSTYLE, HMENU, HWND_TOPMOST, KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, MF_BYPOSITION,
+        MSG, SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE, SWP_NOSIZE, SWP_SHOWWINDOW, WH_KEYBOARD_LL,
+        WM_COMMAND, WM_HOTKEY, WM_KEYDOWN, WM_NULL, WM_SYSKEYDOWN, WM_USER, WS_EX_APPWINDOW,
+        WS_EX_TOOLWINDOW,
     };
 
     pub fn window_title_of(hwnd: HWND) -> String {
@@ -154,8 +157,6 @@ mod win_impl {
         BOOL(1)
     }
 
-    /// Resolves ONLY the `HWND` belonging to our own `ARZ-Excalibur.exe` process (`GetCurrentProcessId()`),
-    /// so File Explorer windows or browser tabs named `"ARZ-Excalibur"` can NEVER collide with our HWND!
     pub fn find_own_arz_hwnd() -> Option<HWND> {
         unsafe {
             let cached = OWN_ARZ_HWND.load(Ordering::SeqCst);
@@ -170,25 +171,27 @@ mod win_impl {
             let _ = EnumWindows(Some(enum_own_window_proc), LPARAM(my_pid as isize));
             let found = OWN_ARZ_HWND.load(Ordering::SeqCst);
             if found != 0 {
-                Some(HWND(found as *mut core::ffi::c_void))
+                let h = HWND(found as *mut core::ffi::c_void);
+                // Enforce WS_EX_TOOLWINDOW once so off-screen parking NEVER appears in Alt+Tab or Taskbar!
+                let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+                let next_ex = (ex & !(WS_EX_APPWINDOW.0 as isize)) | (WS_EX_TOOLWINDOW.0 as isize);
+                if next_ex != ex {
+                    let _ = SetWindowLongPtrW(h, GWL_EXSTYLE, next_ex);
+                }
+                Some(h)
             } else {
                 None
             }
         }
     }
 
-    fn process_exe_path_of(hwnd: HWND) -> (u32, String) {
-        if hwnd.0.is_null() {
-            return (0, String::new());
+    fn process_exe_path_of_pid(pid: u32) -> String {
+        if pid == 0 {
+            return String::new();
         }
         unsafe {
-            let mut pid = 0u32;
-            GetWindowThreadProcessId(hwnd, Some(&mut pid));
-            if pid == 0 {
-                return (0, String::new());
-            }
             let Ok(hproc) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
-                return (pid, String::new());
+                return String::new();
             };
             let mut buf = [0u16; 1024];
             let mut sz = buf.len() as u32;
@@ -200,15 +203,17 @@ mod win_impl {
             );
             let _ = CloseHandle(hproc);
             if ok.is_ok() && sz > 0 {
-                (pid, String::from_utf16_lossy(&buf[..sz as usize]))
+                String::from_utf16_lossy(&buf[..sz as usize])
             } else {
-                (pid, String::new())
+                String::new()
             }
         }
     }
 
-    /// Classifies any window accurately by BOTH owning process `.exe` path AND window title,
-    /// so undocked Premiere 2027 timelines, monitors, bins, and panels ALWAYS match!
+    /// Ultra-fast cached window classifier:
+    /// 1) Checks `pid == GetCurrentProcessId()` in ~0.001ms BEFORE any `OpenProcess` syscall!
+    /// 2) Caches `(hwnd, ActiveHostApp)` so 60-FPS UI & 40-Hz watcher make ZERO `OpenProcess` calls while focused!
+    /// 3) Recognizes voice dictation / HUD overlays (`Wispr Flow`) as `TransientOverlay` so they never close ARZ-Excalibur!
     pub fn classify_window(hwnd: HWND) -> (ActiveHostApp, String) {
         if hwnd.0.is_null() {
             if ALLOW_ANY_FOREGROUND_FOR_TEST.load(Ordering::SeqCst) {
@@ -217,27 +222,49 @@ mod win_impl {
             let last_p = LAST_PREMIERE_HWND.load(Ordering::SeqCst);
             if last_p != 0 {
                 let p_hwnd = HWND(last_p as *mut core::ffi::c_void);
-                if unsafe { IsWindow(p_hwnd).as_bool() && windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(p_hwnd).as_bool() } {
+                if unsafe { IsWindow(p_hwnd).as_bool() && IsWindowVisible(p_hwnd).as_bool() } {
                     return (ActiveHostApp::PremierePro, "Adobe Premiere Pro".into());
                 }
             }
             return (ActiveHostApp::Other, String::new());
         }
+
+        let mut pid = 0u32;
+        unsafe {
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        }
+        let my_pid = unsafe { GetCurrentProcessId() };
+        if pid == my_pid {
+            return (ActiveHostApp::ArzPalette, "ARZ-Excalibur".into());
+        }
+
+        let raw_key = hwnd.0 as isize;
+        let cache = WINDOW_CLASS_CACHE
+            .get_or_init(|| Mutex::new((0, ActiveHostApp::Other, String::new())));
+        if let Ok(guard) = cache.lock() {
+            if guard.0 == raw_key {
+                return (guard.1, guard.2.clone());
+            }
+        }
+
         let title = window_title_of(hwnd);
         let title_low = title.to_lowercase();
 
-        // Never swallow keys when user is typing a new shortcut inside ARZ-Excalibur Settings modal!
         if title_low.contains("arz-excalibur settings") {
+            if let Ok(mut guard) = cache.lock() {
+                *guard = (raw_key, ActiveHostApp::ArzSettingsModal, title.clone());
+            }
             return (ActiveHostApp::ArzSettingsModal, title);
         }
 
-        let (pid, exe_path) = process_exe_path_of(hwnd);
-        let my_pid = unsafe { GetCurrentProcessId() };
-        if pid == my_pid {
-            return (ActiveHostApp::ArzPalette, title);
+        let exe_low = process_exe_path_of_pid(pid).to_lowercase();
+        if exe_low.contains("wispr") {
+            if let Ok(mut guard) = cache.lock() {
+                *guard = (raw_key, ActiveHostApp::TransientOverlay, title.clone());
+            }
+            return (ActiveHostApp::TransientOverlay, title);
         }
 
-        let exe_low = exe_path.to_lowercase();
         let is_premiere_proc = exe_low.contains("adobe premiere")
             || exe_low.ends_with("premiere pro.exe")
             || exe_low.contains("cephtmlengine")
@@ -257,20 +284,34 @@ mod win_impl {
             } else {
                 "Adobe Premiere Pro".to_string()
             };
+            if let Ok(mut guard) = cache.lock() {
+                *guard = (raw_key, ActiveHostApp::PremierePro, display_title.clone());
+            }
             return (ActiveHostApp::PremierePro, display_title);
         }
 
         if ALLOW_ANY_FOREGROUND_FOR_TEST.load(Ordering::SeqCst) {
-            LAST_PREMIERE_HWND.store(hwnd.0 as isize, Ordering::SeqCst);
+            LAST_PREMIERE_HWND.store(raw_key, Ordering::SeqCst);
             return (ActiveHostApp::PremierePro, title);
         }
 
+        if let Ok(mut guard) = cache.lock() {
+            *guard = (raw_key, ActiveHostApp::Other, title.clone());
+        }
         (ActiveHostApp::Other, title)
     }
 
     pub fn detect_foreground_host() -> (ActiveHostApp, String) {
         let hwnd = unsafe { GetForegroundWindow() };
         classify_window(hwnd)
+    }
+
+    fn post_wakeup_nudge() {
+        if let Some(hwnd) = find_own_arz_hwnd() {
+            unsafe {
+                let _ = PostMessageW(hwnd, WM_NULL, WPARAM(0), LPARAM(0));
+            }
+        }
     }
 
     unsafe extern "system" fn keyboard_hook_proc(
@@ -295,7 +336,6 @@ mod win_impl {
                     || (GetAsyncKeyState(VK_LSHIFT.0 as i32) as u16 & 0x8000) != 0
                     || (GetAsyncKeyState(VK_RSHIFT.0 as i32) as u16 & 0x8000) != 0;
 
-                // 1. Live Shortcut Recording inside ARZ-Excalibur Palette
                 if RECORDING_SHORTCUT.load(Ordering::SeqCst) {
                     let is_modifier_only = matches!(
                         VIRTUAL_KEY(vk),
@@ -326,7 +366,6 @@ mod win_impl {
                     }
                 }
 
-                // 2. Dynamic Toggle Shortcut check
                 let packed = PACKED_TOGGLE_SHORTCUT.load(Ordering::SeqCst);
                 let target_vk = (packed & 0xFFFF) as u16;
                 let target_ctrl = (packed & (1 << 16)) != 0;
@@ -370,20 +409,16 @@ mod win_impl {
         CallNextHookEx(None, code, wparam, lparam)
     }
 
-    /// Starts BOTH:
-    /// 1) The low-level Win32 keyboard hook thread (`GetMessageW` pump), and
-    /// 2) A dedicated instant wakeup dispatcher thread that queues `HotkeyEvent::ShowPalette` first,
-    ///    then calls `show_and_center_arz_window` + `egui_ctx.request_repaint()`, bypassing the `SW_HIDE` freeze!
     pub fn start_hotkey_listener(
         egui_ctx: egui::Context,
-        bar_w: i32,
-        bar_h: i32,
+        _bar_w: i32,
+        _bar_h: i32,
     ) -> mpsc::Receiver<HotkeyEvent> {
         let (app_tx, app_rx) = mpsc::channel::<HotkeyEvent>();
         let (raw_tx, raw_rx) = mpsc::channel::<RawHookSignal>();
         let _ = HOOK_INTERNAL_TX.set(raw_tx);
 
-        // Thread 1: Win32 WH_KEYBOARD_LL + Dynamic Foreground RegisterHotKey (`WM_HOTKEY`) message pump
+        // Thread 1: Win32 WH_KEYBOARD_LL + Dynamic Scoped RegisterHotKey (`WM_HOTKEY`) message pump
         thread::spawn(|| unsafe {
             let _ = START_MONO.set(Instant::now());
             HOOK_PUMP_TID.store(GetCurrentThreadId(), Ordering::SeqCst);
@@ -427,7 +462,7 @@ mod win_impl {
             }
         });
 
-        // Thread 3: Dynamic Foreground Hotkey Scope Sync + 40Hz GetAsyncKeyState Hardware Edge Fallback
+        // Thread 3: Dynamic Foreground Scope Sync + 40Hz GetAsyncKeyState Hardware Edge Fallback
         thread::spawn(|| unsafe {
             let mut prev_reg_state: (bool, u32) = (false, 0);
             let mut prev_chord_down = false;
@@ -437,17 +472,18 @@ mod win_impl {
                 let (host, _) = classify_window(fg);
                 let rec = RECORDING_SHORTCUT.load(Ordering::SeqCst);
                 let packed = PACKED_TOGGLE_SHORTCUT.load(Ordering::SeqCst);
-                let in_scope = !rec
-                    && (host == ActiveHostApp::PremierePro || host == ActiveHostApp::ArzPalette);
+                // Register OS hotkey ONLY when Premiere Pro is focused (when ArzPalette is focused,
+                // WH_KEYBOARD_LL already catches toggle without stealing Ctrl+Space from Wispr Flow!)
+                let in_premiere = !rec && host == ActiveHostApp::PremierePro;
 
-                let desired = (in_scope, packed);
+                let desired = (in_premiere, packed);
                 if desired != prev_reg_state {
                     let tid = HOOK_PUMP_TID.load(Ordering::SeqCst);
                     if tid != 0
                         && PostThreadMessageW(
                             tid,
                             WM_USER + 1,
-                            WPARAM(usize::from(in_scope)),
+                            WPARAM(usize::from(in_premiere)),
                             LPARAM(packed as isize),
                         )
                         .is_ok()
@@ -456,7 +492,7 @@ mod win_impl {
                     }
                 }
 
-                if in_scope {
+                if in_premiere || (!rec && host == ActiveHostApp::ArzPalette) {
                     let target_vk = (packed & 0xFFFF) as i32;
                     let target_ctrl = (packed & (1 << 16)) != 0;
                     let target_alt = (packed & (1 << 17)) != 0;
@@ -491,7 +527,7 @@ mod win_impl {
             }
         });
 
-        // Thread 2: Instant Window Show/Hide & Repaint Dispatcher (works even while HWND is SW_HIDE!)
+        // Thread 2: Pure Lock-Free Async Wakeup Dispatcher (NEVER calls cross-thread SetWindowPos or ShowWindow!)
         thread::spawn(move || {
             while let Ok(sig) = raw_rx.recv() {
                 match sig {
@@ -499,24 +535,19 @@ mod win_impl {
                         let currently_vis = PALETTE_VISIBLE.load(Ordering::SeqCst);
                         let (fg_host, title) =
                             classify_window(HWND(fg_hwnd as *mut core::ffi::c_void));
-                        // Open & focus if currently hidden OR if Premiere had focus while palette was unfocused
                         if !currently_vis || fg_host != ActiveHostApp::ArzPalette {
                             PALETTE_VISIBLE.store(true, Ordering::SeqCst);
                             let p_hwnd = LAST_PREMIERE_HWND.load(Ordering::SeqCst);
-                            // Queue ShowPalette BEFORE Win32 SW_SHOW so WM_PAINT never races ahead of hotkey_rx!
                             let _ = app_tx.send(HotkeyEvent::ShowPalette {
                                 premiere_hwnd: p_hwnd,
                                 window_title: title,
                             });
-                            show_and_center_arz_window(bar_w, bar_h);
-                            egui_ctx.request_repaint();
                         } else {
                             PALETTE_VISIBLE.store(false, Ordering::SeqCst);
                             let _ = app_tx.send(HotkeyEvent::HidePalette);
-                            hide_arz_window();
-                            let _ = focus_premiere_window();
-                            egui_ctx.request_repaint();
                         }
+                        egui_ctx.request_repaint();
+                        post_wakeup_nudge();
                     }
                     RawHookSignal::ForceOpen => {
                         PALETTE_VISIBLE.store(true, Ordering::SeqCst);
@@ -525,10 +556,16 @@ mod win_impl {
                             premiere_hwnd: p_hwnd,
                             window_title: "Adobe Premiere Pro".into(),
                         });
-                        show_and_center_arz_window(bar_w, bar_h);
                         egui_ctx.request_repaint();
+                        post_wakeup_nudge();
                     }
-                    RawHookSignal::CandidateDirect { vk, ctrl, alt, shift, fg_hwnd } => {
+                    RawHookSignal::CandidateDirect {
+                        vk,
+                        ctrl,
+                        alt,
+                        shift,
+                        fg_hwnd,
+                    } => {
                         let _ = app_tx.send(HotkeyEvent::DirectShortcut {
                             key_code: vk,
                             ctrl,
@@ -537,8 +574,14 @@ mod win_impl {
                             premiere_hwnd: fg_hwnd,
                         });
                         egui_ctx.request_repaint();
+                        post_wakeup_nudge();
                     }
-                    RawHookSignal::Recorded { vk, ctrl, alt, shift } => {
+                    RawHookSignal::Recorded {
+                        vk,
+                        ctrl,
+                        alt,
+                        shift,
+                    } => {
                         let _ = app_tx.send(HotkeyEvent::RecordedToggleShortcut {
                             key_code: vk,
                             ctrl,
@@ -546,6 +589,7 @@ mod win_impl {
                             shift,
                         });
                         egui_ctx.request_repaint();
+                        post_wakeup_nudge();
                     }
                 }
             }
@@ -554,15 +598,26 @@ mod win_impl {
         app_rx
     }
 
+    /// Parks the `WS_EX_TOOLWINDOW` off-screen at `(-20000, -20000)` on the UI thread WITHOUT calling `SW_HIDE`,
+    /// keeping the OpenGL swapchain live so the very first shortcut press renders with ZERO black bar!
     pub fn hide_arz_window() {
         PALETTE_VISIBLE.store(false, Ordering::SeqCst);
         if let Some(hwnd) = find_own_arz_hwnd() {
             unsafe {
-                let _ = ShowWindow(hwnd, SW_HIDE);
+                let _ = SetWindowPos(
+                    hwnd,
+                    HWND_TOPMOST,
+                    -20000,
+                    -20000,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOACTIVATE,
+                );
             }
         }
     }
 
+    /// Runs strictly on the owning UI thread inside `update()`: centers & focuses the transparent overlay!
     pub fn show_and_center_arz_window(logical_w: i32, logical_h: i32) {
         PALETTE_VISIBLE.store(true, Ordering::SeqCst);
         let Some(hwnd) = find_own_arz_hwnd() else {
@@ -575,7 +630,7 @@ mod win_impl {
             let height = (logical_h * scale_dpi) / 96;
 
             let mut target_x = (GetSystemMetrics(SM_CXSCREEN) - width) / 2;
-            let mut target_y = (GetSystemMetrics(SM_CYSCREEN) - height) / 3;
+            let mut target_y = ((GetSystemMetrics(SM_CYSCREEN) - height) * 2) / 5;
 
             let p_raw = LAST_PREMIERE_HWND.load(Ordering::SeqCst);
             if p_raw != 0 {
@@ -583,22 +638,16 @@ mod win_impl {
                 let mut r = RECT::default();
                 if GetWindowRect(p_hwnd, &mut r).is_ok() && (r.right - r.left) > 200 {
                     target_x = r.left + ((r.right - r.left) - width) / 2;
-                    target_y = r.top + ((r.bottom - r.top) - height) / 3;
+                    target_y = r.top + (((r.bottom - r.top) - height) * 2) / 5;
                 }
             }
 
             let fg = GetForegroundWindow();
             let fg_tid = GetWindowThreadProcessId(fg, None);
             let cur_tid = GetCurrentThreadId();
-            let dst_tid = GetWindowThreadProcessId(hwnd, None);
-
-            let mut attached_fg = false;
-            let mut attached_dst = false;
+            let mut attached = false;
             if fg_tid != 0 && fg_tid != cur_tid {
-                attached_fg = AttachThreadInput(fg_tid, cur_tid, true).as_bool();
-            }
-            if dst_tid != 0 && dst_tid != cur_tid && dst_tid != fg_tid {
-                attached_dst = AttachThreadInput(cur_tid, dst_tid, true).as_bool();
+                attached = AttachThreadInput(fg_tid, cur_tid, true).as_bool();
             }
 
             let _ = SetWindowPos(
@@ -610,16 +659,12 @@ mod win_impl {
                 height,
                 SWP_SHOWWINDOW,
             );
-            let _ = ShowWindow(hwnd, SW_SHOW);
             let _ = BringWindowToTop(hwnd);
             let _ = SetForegroundWindow(hwnd);
             let _ = SetFocus(hwnd);
-            let _ = InvalidateRect(hwnd, None, true);
+            let _ = InvalidateRect(hwnd, None, false);
 
-            if attached_dst {
-                let _ = AttachThreadInput(cur_tid, dst_tid, false);
-            }
-            if attached_fg {
+            if attached {
                 let _ = AttachThreadInput(fg_tid, cur_tid, false);
             }
         }
@@ -635,24 +680,15 @@ mod win_impl {
             if !IsWindow(hwnd).as_bool() {
                 return None;
             }
-            let fg = GetForegroundWindow();
-            let fg_tid = GetWindowThreadProcessId(fg, None);
             let cur_tid = GetCurrentThreadId();
             let dst_tid = GetWindowThreadProcessId(hwnd, None);
-            let mut attached_fg = false;
-            let mut attached_dst = false;
-            if fg_tid != 0 && fg_tid != cur_tid {
-                attached_fg = AttachThreadInput(fg_tid, cur_tid, true).as_bool();
-            }
-            if dst_tid != 0 && dst_tid != cur_tid && dst_tid != fg_tid {
-                attached_dst = AttachThreadInput(cur_tid, dst_tid, true).as_bool();
+            let mut attached = false;
+            if dst_tid != 0 && dst_tid != cur_tid {
+                attached = AttachThreadInput(cur_tid, dst_tid, true).as_bool();
             }
             let _ = SetForegroundWindow(hwnd);
-            if attached_dst {
+            if attached {
                 let _ = AttachThreadInput(cur_tid, dst_tid, false);
-            }
-            if attached_fg {
-                let _ = AttachThreadInput(fg_tid, cur_tid, false);
             }
         }
         Some(hwnd)
@@ -741,7 +777,8 @@ mod win_impl {
     }
 
     pub fn trigger_premiere_menu(path: &[String]) -> Result<(), String> {
-        let hwnd = focus_premiere_window().ok_or_else(|| "Premiere Pro window not active".to_string())?;
+        let hwnd =
+            focus_premiere_window().ok_or_else(|| "Premiere Pro window not active".to_string())?;
         unsafe {
             let root_menu = GetMenu(hwnd);
             if root_menu.0.is_null() {

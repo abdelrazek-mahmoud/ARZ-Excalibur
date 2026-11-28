@@ -15,6 +15,7 @@ const BRASS: Color32 = Color32::from_rgb(219, 155, 62);
 const BRASS_BRIGHT: Color32 = Color32::from_rgb(234, 173, 84);
 const IVORY: Color32 = Color32::from_rgb(244, 238, 230);
 
+#[allow(dead_code)]
 pub struct PreparedPreviewImages {
     pub raw: egui::ColorImage,
     pub blurred: egui::ColorImage,
@@ -22,6 +23,7 @@ pub struct PreparedPreviewImages {
     pub mtime: Option<SystemTime>,
 }
 
+#[allow(dead_code)]
 impl PreparedPreviewImages {
     /// Decodes, downscales, Gaussian-blurs, and grades the playhead PNG strictly off the UI thread!
     pub fn decode_off_thread(path: &Path, prev_mtime: Option<SystemTime>) -> Option<Self> {
@@ -62,10 +64,12 @@ pub struct PreviewFrameBank {
     pub raw_tex: TextureHandle,
     pub blurred_tex: TextureHandle,
     pub graded_tex: TextureHandle,
+    #[allow(dead_code)]
     pub last_mtime: Option<SystemTime>,
 }
 
 impl PreviewFrameBank {
+    #[allow(dead_code)]
     pub fn from_prepared(ctx: &egui::Context, prep: PreparedPreviewImages) -> Self {
         Self {
             raw_tex: ctx.load_texture("preview_raw", prep.raw, egui::TextureOptions::LINEAR),

@@ -65,14 +65,20 @@
                     <Menu>ARZ-Excalibur Settings</Menu>
                     <Geometry>
                         <Size>
-                            <Height>620</Height>
-                            <Width>760</Width>
+                            <Height>640</Height>
+                            <Width>780</Width>
                         </Size>
                         <MinSize>
-                            <Height>540</Height>
-                            <Width>680</Width>
+                            <Height>560</Height>
+                            <Width>700</Width>
                         </MinSize>
                     </Geometry>
+                    <Icons>
+                        <Icon Type="Normal">./client/icon.png</Icon>
+                        <Icon Type="RollOver">./client/icon.png</Icon>
+                        <Icon Type="DarkNormal">./client/icon.png</Icon>
+                        <Icon Type="DarkRollOver">./client/icon.png</Icon>
+                    </Icons>
                 </UI>
             </DispatchInfo>
         </Extension>

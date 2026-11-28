@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 /// Live inventory reported directly by Premiere Pro (`qe.project.get*List()`) and cached to disk
 /// so ALL native Adobe effects/transitions AND all third-party plugins (`.aex`/`.prm`/VST) appear immediately!
@@ -62,7 +63,7 @@ pub enum CommandPayload {
         display_name: String,
         is_video: bool,
     },
-    UserPreset(CompiledPremierePreset),
+    UserPreset(Arc<CompiledPremierePreset>),
     TrimToPlayhead {
         trim_in: bool,
     },
@@ -146,7 +147,7 @@ const DEFAULT_AUDIO_TRANSITIONS: &[&str] = &[
 ];
 
 pub fn build_premiere_catalog(
-    user_presets: &[CompiledPremierePreset],
+    user_presets: &[Arc<CompiledPremierePreset>],
     user_macros: &[UserMacro],
     host_inv: &PremiereHostInventory,
 ) -> Vec<ActionItem> {
@@ -388,7 +389,7 @@ pub fn build_premiere_catalog(
                 false,
                 true,
             ),
-            payload: CommandPayload::UserPreset(preset.clone()),
+            payload: CommandPayload::UserPreset(Arc::clone(preset)),
         });
     }
 

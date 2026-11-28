@@ -5,112 +5,234 @@
   <title>ARZ-Excalibur Settings</title>
   <style>
     :root {
-      --bg: #110E0A;
-      --bg2: #17120D;
-      --surface: #1F1812;
-      --surface2: #281F17;
-      --line: rgba(219, 155, 62, 0.28);
-      --text: #F4EEE6;
-      --muted: #A99E90;
-      --brass: #DB9B3E;
-      --brass-hi: #EAAD54;
+      --canvas: #18181B;
+      --glass: rgba(36, 36, 40, 0.86);
+      --glass-deep: rgba(24, 24, 27, 0.88);
+      --glass-hover: rgba(52, 46, 42, 0.78);
+      --rim: rgba(255, 255, 255, 0.12);
+      --rim-soft: rgba(255, 255, 255, 0.07);
+      --text: #F5F5F7;
+      --muted: #A2A2A8;
+      --accent: #F58022;
+      --accent-hi: #FF9638;
+      --accent-glow: rgba(245, 128, 34, 0.34);
     }
     * { box-sizing: border-box; }
     body {
-      background: var(--bg);
+      background: radial-gradient(circle at 50% 0%, rgba(245, 128, 34, 0.11) 0%, rgba(24, 24, 27, 1) 58%);
       color: var(--text);
       font-family: "Inter", "Segoe UI", sans-serif;
       margin: 0;
-      padding: 16px 20px;
+      padding: 14px 18px;
       height: 100vh;
       display: flex;
       flex-direction: column;
       user-select: none;
       overflow: hidden;
     }
+
+    .glass-shell {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      background: var(--glass);
+      border: 1px solid var(--rim);
+      border-radius: 18px;
+      padding: 16px 20px 12px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+    }
+
     .header {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      border-bottom: 1px solid var(--line);
-      padding-bottom: 10px;
-      margin-bottom: 12px;
+      border-bottom: 1px solid var(--rim-soft);
+      padding-bottom: 12px;
+      margin-bottom: 14px;
     }
-    .header img { height: 34px; }
-    .tabs { display: flex; gap: 8px; }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 11px;
+      box-shadow: 0 0 16px rgba(245, 128, 34, 0.28);
+    }
+    .brand-logo {
+      height: 36px;
+      opacity: 0.96;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 8px;
+      background: var(--glass-deep);
+      padding: 4px;
+      border-radius: 999px;
+      border: 1px solid var(--rim);
+    }
     .tab-btn {
-      background: var(--bg2);
+      background: transparent;
       color: var(--muted);
-      border: 1px solid var(--line);
+      border: none;
+      border-radius: 999px;
       padding: 7px 18px;
       cursor: pointer;
       font-weight: 600;
-      font-size: 13px;
+      font-size: 12.5px;
+      transition: all 0.15s ease;
     }
+    .tab-btn:hover { color: var(--text); }
     .tab-btn.active {
-      background: var(--brass);
-      color: #171005;
-      border-color: var(--brass);
+      background: linear-gradient(180deg, var(--accent-hi), var(--accent));
+      color: #160D04;
+      box-shadow: 0 0 16px var(--accent-glow);
     }
+
     .tab-pane { display: none; flex: 1; overflow: hidden; flex-direction: column; }
     .tab-pane.active { display: flex; }
 
+    /* Glowing Orange Pill Search Input (Matches Version A Overlay) */
     .toolbar {
       display: flex;
       gap: 10px;
-      margin-bottom: 10px;
+      align-items: center;
+      margin-bottom: 12px;
     }
-    input[type="text"], select {
-      background: var(--bg2);
-      border: 1px solid var(--line);
+    .search-pill {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: var(--glass-deep);
+      border: 1.5px solid var(--accent);
+      border-radius: 999px;
+      padding: 8px 16px;
+      box-shadow: 0 0 0 3px rgba(245, 128, 34, 0.14), 0 0 18px rgba(245, 128, 34, 0.22);
+    }
+    .search-pill svg {
+      width: 16px;
+      height: 16px;
+      stroke: var(--accent);
+      flex-shrink: 0;
+    }
+    .search-pill input {
+      flex: 1;
+      background: transparent !important;
+      border: none !important;
       color: var(--text);
-      padding: 8px 10px;
+      font-size: 13.5px;
+      outline: none;
+      padding: 0 !important;
+    }
+    .search-pill input::placeholder { color: var(--muted); }
+
+    input[type="text"], select {
+      background: var(--glass-deep);
+      border: 1px solid var(--rim);
+      border-radius: 10px;
+      color: var(--text);
+      padding: 8px 12px;
       font-size: 13px;
       outline: none;
     }
-    input[type="text"]:focus, select:focus { border-color: var(--brass); }
-    #cmdSearch { flex: 1; }
+    input[type="text"]:focus, select:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 12px rgba(245, 128, 34, 0.22);
+    }
+
     .btn {
-      background: var(--surface);
+      background: rgba(255, 255, 255, 0.06);
       color: var(--text);
-      border: 1px solid var(--line);
-      padding: 7px 14px;
+      border: 1px solid var(--rim);
+      border-radius: 999px;
+      padding: 8px 16px;
       cursor: pointer;
       font-size: 12.5px;
+      font-weight: 500;
+      transition: all 0.15s ease;
     }
-    .btn:hover { background: var(--surface2); border-color: var(--brass); }
-    .btn-brass {
-      background: var(--brass);
-      color: #171005;
-      font-weight: 600;
-      border-color: var(--brass);
+    .btn:hover {
+      background: rgba(255, 255, 255, 0.11);
+      border-color: var(--accent);
     }
-    .btn-brass:hover { background: var(--brass-hi); }
+    .btn-orange {
+      background: linear-gradient(180deg, var(--accent-hi), var(--accent));
+      color: #160D04;
+      font-weight: 700;
+      border-color: var(--accent);
+      box-shadow: 0 0 16px var(--accent-glow);
+    }
+    .btn-orange:hover {
+      filter: brightness(1.06);
+      box-shadow: 0 0 22px rgba(245, 128, 34, 0.50);
+    }
 
+    .cmd-header {
+      display: grid;
+      grid-template-columns: 46px 1fr 180px 34px;
+      align-items: center;
+      padding: 8px 14px;
+      background: rgba(18, 18, 20, 0.72);
+      border: 1px solid var(--rim);
+      border-bottom: none;
+      border-radius: 12px 12px 0 0;
+      font-weight: 600;
+      font-size: 12px;
+      color: var(--muted);
+    }
     .cmd-list {
       flex: 1;
       overflow-y: auto;
-      border: 1px solid var(--line);
-      background: var(--bg2);
+      border: 1px solid var(--rim);
+      border-radius: 0 0 12px 12px;
+      background: var(--glass-deep);
+    }
+    .cmd-list::-webkit-scrollbar { width: 7px; }
+    .cmd-list::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.16);
+      border-radius: 999px;
     }
     .cmd-row {
       display: grid;
-      grid-template-columns: 44px 1fr 180px 34px;
+      grid-template-columns: 46px 1fr 180px 34px;
       align-items: center;
-      padding: 7px 12px;
-      border-bottom: 1px solid rgba(219, 155, 62, 0.10);
+      padding: 7px 14px;
+      border-bottom: 1px solid var(--rim-soft);
       font-size: 13px;
+      transition: background 0.1s ease;
     }
-    .cmd-row:hover { background: var(--surface); }
+    .cmd-row:hover { background: var(--glass-hover); }
+    .folder-tag {
+      display: inline-block;
+      color: var(--accent-hi);
+      font-size: 11px;
+      font-weight: 600;
+      margin-right: 7px;
+      background: rgba(245, 128, 34, 0.13);
+      border: 1px solid rgba(245, 128, 34, 0.28);
+      border-radius: 6px;
+      padding: 1px 6px;
+    }
+
     .sc-input {
       text-align: center;
       cursor: pointer;
-      padding: 5px 8px !important;
+      padding: 5px 10px !important;
       font-size: 12px !important;
-      color: var(--brass) !important;
+      border-radius: 999px !important;
+      color: var(--accent-hi) !important;
       width: 100%;
     }
-    .sc-input.rec { border-color: var(--brass-hi) !important; color: var(--brass-hi) !important; }
+    .sc-input.rec {
+      border-color: var(--accent-hi) !important;
+      box-shadow: 0 0 14px var(--accent-glow) !important;
+      color: #fff !important;
+    }
     .clear-sc {
       background: transparent;
       border: none;
@@ -120,125 +242,157 @@
     }
     .clear-sc:hover { color: #ff6b6b; }
 
-    /* Macro Builder Drawer */
     #macroDrawer {
       display: none;
-      background: var(--surface);
-      border: 1px solid var(--brass);
+      background: rgba(28, 26, 26, 0.92);
+      border: 1px solid var(--accent);
+      border-radius: 14px;
       padding: 12px;
-      margin-bottom: 10px;
+      margin-bottom: 12px;
+      box-shadow: 0 0 20px rgba(245, 128, 34, 0.18);
     }
     .step-chip {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      background: var(--bg2);
-      border: 1px solid var(--line);
-      padding: 4px 10px;
-      margin: 4px 4px 0 0;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--rim);
+      border-radius: 999px;
+      padding: 4px 12px;
+      margin: 4px 6px 0 0;
       font-size: 12px;
     }
 
-    fieldset {
-      border: 1px solid var(--line);
-      background: var(--bg2);
-      padding: 14px 16px;
-      margin-bottom: 14px;
+    .glass-card {
+      border: 1px solid var(--rim);
+      border-radius: 14px;
+      background: var(--glass-deep);
+      padding: 14px 18px;
+      margin-bottom: 12px;
     }
-    legend { color: var(--brass); font-size: 13px; font-weight: 600; padding: 0 6px; }
+    .card-title {
+      color: var(--accent-hi);
+      font-size: 12.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 8px;
+    }
+
     .footer {
       display: flex;
       justify-content: space-between;
       align-items: center;
       padding-top: 10px;
-      border-top: 1px solid var(--line);
+      border-top: 1px solid var(--rim-soft);
       margin-top: 10px;
     }
-    #statusMsg { font-size: 12px; color: var(--brass); }
+    #statusMsg { font-size: 12px; color: var(--accent-hi); font-weight: 500; }
+    .kbd {
+      display: inline-block;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid var(--rim);
+      border-radius: 5px;
+      padding: 1px 6px;
+      font-size: 11px;
+      color: #E2E2E8;
+      margin: 0 2px;
+    }
   </style>
 </head>
 <body>
-  <div class="header">
-    <img src="./logo.png" alt="ARZ Excalibur" />
-    <div class="tabs">
-      <button class="tab-btn active" data-tab="commandsPane">Commands & Macros</button>
-      <button class="tab-btn" data-tab="generalPane">General Settings</button>
-    </div>
-  </div>
-
-  <!-- TAB 1: COMMANDS, SHORTCUTS & MACRO BUILDER (Matches Real Excalibur Commands Tab) -->
-  <div id="commandsPane" class="tab-pane active">
-    <div class="toolbar">
-      <input id="cmdSearch" type="text" placeholder="Search commands, effects, transitions, presets, macros..." />
-      <button id="toggleMacroBtn" class="btn btn-brass">+ Add User Macro</button>
-    </div>
-
-    <div id="macroDrawer">
-      <div style="display:flex; gap:8px; margin-bottom:8px;">
-        <input id="macroName" type="text" placeholder="Macro Name (e.g. ARZ Fast Zoom + Blur)" style="flex:1;" />
-        <select id="stepSelect">
-          <option value="scale_115">Scale * 1.15 (Punch-In)</option>
-          <option value="scale_100">Scale = 100% (Reset)</option>
-          <option value="fx_gblur">Effect: Gaussian Blur</option>
-          <option value="fx_lumetri">Effect: Lumetri Color</option>
-          <option value="fx_transform">Effect: Transform</option>
-          <option value="tr_dissolve">Transition: Cross Dissolve</option>
-          <option value="tr_dipblack">Transition: Dip to Black</option>
-          <option value="nest">Nest Selected Clips</option>
-          <option value="trim_in">Trim In to Playhead</option>
-          <option value="trim_out">Trim Out to Playhead</option>
-          <option value="wait_100">Wait 100ms</option>
-        </select>
-        <button id="addStepBtn" class="btn">+ Add Step</button>
-        <button id="saveMacroBtn" class="btn btn-brass">Save Macro</button>
+  <div class="glass-shell">
+    <div class="header">
+      <div class="brand">
+        <img class="brand-icon" src="./icon.png" alt="Icon" />
+        <img class="brand-logo" src="./logo.png" alt="ARZ Excalibur" />
       </div>
-      <div id="macroStepsList" style="min-height:24px;"></div>
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="commandsPane">Commands & Presets</button>
+        <button class="tab-btn" data-tab="generalPane">General Settings</button>
+      </div>
     </div>
 
-    <div class="cmd-row" style="background:#17120D; font-weight:600; color:var(--muted); border-bottom:1px solid var(--line);">
-      <span>Show</span>
-      <span>Command / Effect / Preset</span>
-      <span style="text-align:center;">Direct Shortcut</span>
-      <span></span>
+    <!-- TAB 1: COMMANDS, CUSTOM BINS, SHORTCUTS & MACRO BUILDER -->
+    <div id="commandsPane" class="tab-pane active">
+      <div class="toolbar">
+        <div class="search-pill">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="7"></circle>
+            <line x1="20" y1="20" x2="16.2" y2="16.2"></line>
+          </svg>
+          <input id="cmdSearch" type="text" placeholder="Search commands, effects, folders (Abdelrazek, ahmed, 1edit), presets..." />
+        </div>
+        <button id="toggleMacroBtn" class="btn btn-orange">+ Add User Macro</button>
+      </div>
+
+      <div id="macroDrawer">
+        <div style="display:flex; gap:8px; margin-bottom:8px;">
+          <input id="macroName" type="text" placeholder="Macro Name (e.g. ARZ Fast Zoom + Blur)" style="flex:1;" />
+          <select id="stepSelect">
+            <option value="scale_115">Scale * 1.15 (Punch-In)</option>
+            <option value="scale_100">Scale = 100% (Reset)</option>
+            <option value="fx_gblur">Effect: Gaussian Blur</option>
+            <option value="fx_lumetri">Effect: Lumetri Color</option>
+            <option value="fx_transform">Effect: Transform</option>
+            <option value="tr_dissolve">Transition: Cross Dissolve</option>
+            <option value="tr_dipblack">Transition: Dip to Black</option>
+            <option value="nest">Nest Selected Clips</option>
+            <option value="trim_in">Trim In to Playhead</option>
+            <option value="trim_out">Trim Out to Playhead</option>
+            <option value="wait_100">Wait 100ms</option>
+          </select>
+          <button id="addStepBtn" class="btn">+ Step</button>
+          <button id="saveMacroBtn" class="btn btn-orange">Save Macro</button>
+        </div>
+        <div id="macroStepsList" style="min-height:22px;"></div>
+      </div>
+
+      <div class="cmd-header">
+        <span>Show</span>
+        <span>Folder / Command / Effect / Preset</span>
+        <span style="text-align:center;">Direct Shortcut</span>
+        <span></span>
+      </div>
+      <div id="cmdList" class="cmd-list"></div>
     </div>
-    <div id="cmdList" class="cmd-list"></div>
-  </div>
 
-  <!-- TAB 2: GENERAL SETTINGS (Matches Real Excalibur General Tab, Zero License Bloat) -->
-  <div id="generalPane" class="tab-pane">
-    <fieldset>
-      <legend>Primary Invocation Shortcut</legend>
-      <label style="font-size:12px; color:var(--muted); display:block; margin-bottom:8px;">
-        Click below and press the key combination to open ARZ-Excalibur anywhere inside Premiere Pro:
-      </label>
-      <div style="display:flex; gap:10px; align-items:center;">
-        <input id="mainShortcutBox" type="text" readonly class="sc-input" style="font-size:15px !important; padding:10px !important; flex:1;" />
-        <button id="testOpenBtn" class="btn btn-brass" style="padding:10px 16px;">Test Open Search Bar</button>
+    <!-- TAB 2: GENERAL SETTINGS -->
+    <div id="generalPane" class="tab-pane">
+      <div class="glass-card">
+        <div class="card-title">Primary Invocation Shortcut</div>
+        <label style="font-size:12.5px; color:var(--muted); display:block; margin-bottom:10px;">
+          Click the pill below and press any key combination to summon the True Transparent ARZ-Excalibur overlay inside Premiere Pro:
+        </label>
+        <div style="display:flex; gap:10px; align-items:center;">
+          <input id="mainShortcutBox" type="text" readonly class="sc-input" style="font-size:15px !important; padding:10px 16px !important; flex:1;" />
+          <button id="testOpenBtn" class="btn btn-orange" style="padding:10px 20px;">Test Open Overlay</button>
+        </div>
       </div>
-    </fieldset>
 
-    <fieldset>
-      <legend>Search Bar Layout & Live Preview</legend>
-      <label style="display:flex; align-items:center; gap:10px; cursor:pointer; font-size:13.5px;">
-        <input id="gridModeToggle" type="checkbox" checked />
-        <span>Enable 3-Column Square Cards Grid with 60-FPS Live Effect Preview (Disable for compact classic list)</span>
-      </label>
-    </fieldset>
-
-    <fieldset>
-      <legend>Runtime Lifecycle</legend>
-      <div style="font-size:12.5px; color:var(--muted); line-height:1.6;">
-        • Starts silently only when Adobe Premiere Pro opens, and exits automatically when Premiere closes.<br/>
-        • Shortcuts work regardless of active panel or text focus inside Premiere Pro.
+      <div class="glass-card">
+        <div class="card-title">Overlay View Mode</div>
+        <label style="display:flex; align-items:center; gap:10px; cursor:pointer; font-size:13.5px;">
+          <input id="gridModeToggle" type="checkbox" checked />
+          <span>Enable 3-Column Boxes View with Live Premiere Pro Effect Video Previews (Disable for compact list)</span>
+        </label>
       </div>
-    </fieldset>
-  </div>
 
-  <div class="footer">
-    <div id="statusMsg">Ready</div>
-    <div style="display:flex; gap:8px;">
-      <button id="saveAllBtn" class="btn btn-brass">Save Settings</button>
-      <button id="closeBtn" class="btn">Close</button>
+      <div class="glass-card">
+        <div class="card-title">Premiere-Bound Runtime</div>
+        <div style="font-size:12.5px; color:var(--muted); line-height:1.65;">
+          • Runs silently in the background <strong style="color:var(--text);">only while Adobe Premiere Pro is open</strong>, and exits automatically when Premiere closes.<br/>
+          • Navigate with <span class="kbd">↑</span> <span class="kbd">↓</span> <span class="kbd">←</span> <span class="kbd">→</span> • Apply with <span class="kbd">Enter ↵</span> • Close with <span class="kbd">Esc</span>.
+        </div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <div id="statusMsg">Connecting to ARZ-Excalibur...</div>
+      <div style="display:flex; gap:8px;">
+        <button id="saveAllBtn" class="btn btn-orange">Save Settings</button>
+        <button id="closeBtn" class="btn">Close</button>
+      </div>
     </div>
   </div>
 
@@ -263,7 +417,7 @@
 
     function setStatus(msg, ok = true) {
       const el = document.getElementById("statusMsg");
-      el.style.color = ok ? "#DB9B3E" : "#ff6b6b";
+      el.style.color = ok ? "#FF9638" : "#ff6b6b";
       el.textContent = msg;
     }
 
@@ -297,8 +451,15 @@
 
         const title = document.createElement("div");
         const isMacro = item.id.startsWith("macro.");
-        const folderPrefix = item.folder_path ? `[${item.folder_path}]  ` : "";
-        title.textContent = folderPrefix + item.name + (isMacro ? "  [User Macro]" : "");
+        if (item.folder_path) {
+          const tag = document.createElement("span");
+          tag.className = "folder-tag";
+          tag.textContent = item.folder_path;
+          title.appendChild(tag);
+        }
+        const nameSpan = document.createElement("span");
+        nameSpan.textContent = item.name + (isMacro ? "  [User Macro]" : "");
+        title.appendChild(nameSpan);
 
         const scBox = document.createElement("input");
         scBox.type = "text";
@@ -336,7 +497,7 @@
       if (matched.length > MAX_VISIBLE) {
         const more = document.createElement("div");
         more.style.cssText = "padding:10px 14px; color:var(--muted); font-size:12px; text-align:center;";
-        more.textContent = `Showing ${MAX_VISIBLE} of ${matched.length} items — type in Search above to filter all ${appState.catalog.length} commands & presets instantly.`;
+        more.textContent = `Showing ${MAX_VISIBLE} of ${matched.length} items — type in Search above to filter all ${appState.catalog.length} commands, folders & presets instantly.`;
         frag.appendChild(more);
       }
       listEl.appendChild(frag);
@@ -503,12 +664,12 @@
           document.getElementById("mainShortcutBox").value = sc;
           document.getElementById("gridModeToggle").checked = appState.settings.grid_mode !== false;
           renderCatalog();
-          setStatus("Engine Online • Active Shortcut: " + sc);
+          setStatus("Engine Online • " + appState.catalog.length + " Items Ready • Shortcut: " + sc);
         })
         .catch(() => {
           ensureBridgeStarted();
           document.getElementById("mainShortcutBox").value = "Alt+Space";
-          if (attempt < 4) {
+          if (attempt < 5) {
             setStatus("Starting ARZ-Excalibur engine...", true);
             setTimeout(() => loadInitialState(attempt + 1), 600);
           } else {
