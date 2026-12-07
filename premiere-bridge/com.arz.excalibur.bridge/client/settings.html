@@ -2,7 +2,7 @@
 <html>
 <head>
   <meta charset="utf-8">
-  <title>ARZ-Excalibur Settings</title>
+  <title>ARZ Excalibur</title>
   <style>
     :root {
       --canvas: #18181B;
@@ -47,9 +47,17 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
       border-bottom: 1px solid var(--rim-soft);
       padding-bottom: 12px;
       margin-bottom: 14px;
+    }
+    .header-actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
     }
     .brand {
       display: flex;
@@ -298,6 +306,16 @@
       color: #E2E2E8;
       margin: 0 2px;
     }
+    @media (max-width: 580px) {
+      body { padding: 8px 10px; }
+      .glass-shell { padding: 12px 12px 10px; border-radius: 14px; }
+      .brand-icon { width: 32px; height: 32px; }
+      .brand-logo { height: 26px; }
+      .cmd-header, .cmd-row { grid-template-columns: 38px 1fr 125px 28px; padding: 6px 8px; }
+      .toolbar { flex-wrap: wrap; }
+      .tab-btn { padding: 6px 12px; font-size: 11.5px; }
+      .btn { padding: 6px 12px; font-size: 11.5px; }
+    }
   </style>
 </head>
 <body>
@@ -307,9 +325,12 @@
         <img class="brand-icon" src="./icon.png" alt="Icon" />
         <img class="brand-logo" src="./logo.png" alt="ARZ Excalibur" />
       </div>
-      <div class="tabs">
-        <button class="tab-btn active" data-tab="commandsPane">Commands & Presets</button>
-        <button class="tab-btn" data-tab="generalPane">General Settings</button>
+      <div class="header-actions">
+        <button id="launchOverlayHeaderBtn" class="btn btn-orange">Open Command Bar (Alt+Space)</button>
+        <div class="tabs">
+          <button class="tab-btn active" data-tab="commandsPane">Commands & Presets</button>
+          <button class="tab-btn" data-tab="generalPane">General Settings</button>
+        </div>
       </div>
     </div>
 
@@ -362,11 +383,11 @@
       <div class="glass-card">
         <div class="card-title">Primary Invocation Shortcut</div>
         <label style="font-size:12.5px; color:var(--muted); display:block; margin-bottom:10px;">
-          Click the pill below and press any key combination to summon the True Transparent ARZ-Excalibur overlay inside Premiere Pro:
+          Click the pill below and press any key combination to summon the True Transparent ARZ-Excalibur overlay inside Adobe Premiere:
         </label>
         <div style="display:flex; gap:10px; align-items:center;">
           <input id="mainShortcutBox" type="text" readonly class="sc-input" style="font-size:15px !important; padding:10px 16px !important; flex:1;" />
-          <button id="testOpenBtn" class="btn btn-orange" style="padding:10px 20px;">Test Open Overlay</button>
+          <button id="testOpenBtn" class="btn btn-orange" style="padding:10px 20px;">Open Command Bar</button>
         </div>
       </div>
 
@@ -374,14 +395,14 @@
         <div class="card-title">Overlay View Mode</div>
         <label style="display:flex; align-items:center; gap:10px; cursor:pointer; font-size:13.5px;">
           <input id="gridModeToggle" type="checkbox" checked />
-          <span>Enable 3-Column Boxes View with Live Premiere Pro Effect Video Previews (Disable for compact list)</span>
+          <span>Enable 3-Column Boxes View with Live Adobe Premiere Effect Video Previews (Disable for compact list)</span>
         </label>
       </div>
 
       <div class="glass-card">
         <div class="card-title">Premiere-Bound Runtime</div>
         <div style="font-size:12.5px; color:var(--muted); line-height:1.65;">
-          • Runs silently in the background <strong style="color:var(--text);">only while Adobe Premiere Pro is open</strong>, and exits automatically when Premiere closes.<br/>
+          • Runs silently in the background <strong style="color:var(--text);">only while Adobe Premiere is open</strong>, and exits automatically when Premiere closes.<br/>
           • Navigate with <span class="kbd">↑</span> <span class="kbd">↓</span> <span class="kbd">←</span> <span class="kbd">→</span> • Apply with <span class="kbd">Enter ↵</span> • Close with <span class="kbd">Esc</span>.
         </div>
       </div>
@@ -391,7 +412,6 @@
       <div id="statusMsg">Connecting to ARZ-Excalibur...</div>
       <div style="display:flex; gap:8px;">
         <button id="saveAllBtn" class="btn btn-orange">Save Settings</button>
-        <button id="closeBtn" class="btn">Close</button>
       </div>
     </div>
   </div>
@@ -571,6 +591,7 @@
       activeRecInput.el.value = combo;
       if (activeRecInput.kind === "main") {
         appState.settings.toggle_shortcut = combo;
+        updateLaunchButtonLabel(combo);
       } else {
         if (!appState.settings.command_shortcuts) appState.settings.command_shortcuts = {};
         appState.settings.command_shortcuts[activeRecInput.id] = combo;
@@ -639,19 +660,32 @@
       setStatus("Saved User Macro: " + name);
     });
 
-    document.getElementById("testOpenBtn").addEventListener("click", async () => {
+    function updateLaunchButtonLabel(sc) {
+      const btn = document.getElementById("launchOverlayHeaderBtn");
+      if (btn) btn.textContent = "Open Command Bar (" + (sc || "Alt+Space") + ")";
+    }
+
+    async function openCommandBar(isRetry = false) {
       try {
-        await fetch(BRIDGE + "/open", { method: "POST" });
-        if (window.__adobe_cep__) window.__adobe_cep__.closeExtension();
+        const r = await fetch(BRIDGE + "/open", { method: "POST" });
+        if (r.ok) {
+          setStatus("Command Bar opened • Press Esc to dismiss");
+          return;
+        }
+        throw new Error("HTTP " + r.status);
       } catch (_e) {
         ensureBridgeStarted();
-        setStatus("Starting engine — click Test Open again in 1 second...", false);
+        if (!isRetry) {
+          setStatus("Starting ARZ-Excalibur engine...", true);
+          setTimeout(() => openCommandBar(true), 700);
+        } else {
+          setStatus("Engine starting — click Open Command Bar again in 1 second...", false);
+        }
       }
-    });
+    }
 
-    document.getElementById("closeBtn").addEventListener("click", () => {
-      if (window.__adobe_cep__) window.__adobe_cep__.closeExtension();
-    });
+    document.getElementById("launchOverlayHeaderBtn").addEventListener("click", () => openCommandBar(false));
+    document.getElementById("testOpenBtn").addEventListener("click", () => openCommandBar(false));
 
     function loadInitialState(attempt = 1) {
       fetch(BRIDGE + "/state")
@@ -662,6 +696,7 @@
           if (d.macros) appState.macros = d.macros;
           const sc = appState.settings.toggle_shortcut || "Alt+Space";
           document.getElementById("mainShortcutBox").value = sc;
+          updateLaunchButtonLabel(sc);
           document.getElementById("gridModeToggle").checked = appState.settings.grid_mode !== false;
           renderCatalog();
           setStatus("Engine Online • " + appState.catalog.length + " Items Ready • Shortcut: " + sc);
@@ -669,6 +704,7 @@
         .catch(() => {
           ensureBridgeStarted();
           document.getElementById("mainShortcutBox").value = "Alt+Space";
+          updateLaunchButtonLabel("Alt+Space");
           if (attempt < 5) {
             setStatus("Starting ARZ-Excalibur engine...", true);
             setTimeout(() => loadInitialState(attempt + 1), 600);

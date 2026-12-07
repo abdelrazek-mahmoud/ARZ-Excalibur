@@ -1,5 +1,5 @@
-//! Adobe Premiere Pro 2027 Official `Effects Preview` Loader (`.jpg`/`.png` Thumbnails + Live `.mp4` Hover Video).
-//! Discovers `C:\Program Files\Adobe\Adobe Premiere Pro 202*\Effects Preview`, maps every Effect, Transition,
+//! Adobe Premiere Official `Effects Preview` Loader (`.jpg`/`.png` Thumbnails + Live `.mp4` Hover Video).
+//! Discovers `C:\Program Files\Adobe\Adobe Premiere*\Effects Preview`, maps every Effect, Transition,
 //! and Preset (`MatchName` or `DisplayName`) to its official visual card artwork, loads `.jpg` stills off-thread,
 //! and decodes `.mp4` hover animations off-thread via `ffmpeg` (`CREATE_NO_WINDOW`) for zero-lag 60-FPS playback!
 
@@ -82,7 +82,7 @@ fn discover_effects_preview_dir(app_install_dir: Option<&Path>) -> Option<PathBu
                     .map(|n| {
                         n.to_string_lossy()
                             .to_lowercase()
-                            .starts_with("adobe premiere pro")
+                            .starts_with("adobe premiere")
                     })
                     .unwrap_or(false)
                 && p.join("Effects Preview").is_dir()
@@ -442,7 +442,7 @@ impl AdobePreviewManager {
         decode_mp4_frames(&ff, mp4_path).map(|f| f.len())
     }
 
-    /// Returns the official Premiere Pro 2027 texture for this card (animated `.mp4` frame when `is_selected`
+    /// Returns the official Adobe Premiere texture for this card (animated `.mp4` frame when `is_selected`
     /// and available, otherwise crisp `.jpg` still, or official category fallback PNG if requested).
     pub fn texture_for_item(
         &mut self,
@@ -508,7 +508,7 @@ impl AdobePreviewManager {
             }
         }
 
-        // 3. Official Premiere Pro 2027 Fallback PNG for 3rd-party plugins without custom preview
+        // 3. Official Adobe Premiere Fallback PNG for 3rd-party plugins without custom preview
         let fb_key = match category {
             CommandCategory::VideoEffect => Some("Video_Effects_Fallback"),
             CommandCategory::AudioEffect | CommandCategory::AudioPreset => {

@@ -231,7 +231,7 @@ mod win_impl {
             if last_p != 0 {
                 let p_hwnd = HWND(last_p as *mut core::ffi::c_void);
                 if unsafe { IsWindow(p_hwnd).as_bool() && IsWindowVisible(p_hwnd).as_bool() } {
-                    return (ActiveHostApp::PremierePro, "Adobe Premiere Pro".into());
+                    return (ActiveHostApp::PremierePro, "Adobe Premiere".into());
                 }
             }
             return (ActiveHostApp::Other, String::new());
@@ -258,7 +258,7 @@ mod win_impl {
         let title = window_title_of(hwnd);
         let title_low = title.to_lowercase();
 
-        if title_low.contains("arz-excalibur settings") {
+        if title_low.contains("arz-excalibur settings") || title_low == "arz excalibur" {
             if let Ok(mut guard) = cache.lock() {
                 *guard = (raw_key, ActiveHostApp::ArzSettingsModal, title.clone());
             }
@@ -275,9 +275,11 @@ mod win_impl {
 
         let is_premiere_proc = exe_low.contains("adobe premiere")
             || exe_low.ends_with("premiere pro.exe")
+            || exe_low.ends_with("adobe premiere.exe")
             || exe_low.contains("cephtmlengine")
             || title_low.contains("adobe premiere")
-            || title_low.starts_with("premiere pro");
+            || title_low.starts_with("premiere pro")
+            || title_low.starts_with("premiere ");
 
         if is_premiere_proc {
             unsafe {
@@ -290,7 +292,7 @@ mod win_impl {
             let display_title = if !title.is_empty() {
                 title
             } else {
-                "Adobe Premiere Pro".to_string()
+                "Adobe Premiere".to_string()
             };
             if let Ok(mut guard) = cache.lock() {
                 *guard = (raw_key, ActiveHostApp::PremierePro, display_title.clone());
@@ -526,7 +528,7 @@ mod win_impl {
                 let (host, _) = classify_window(fg);
                 let rec = RECORDING_SHORTCUT.load(Ordering::SeqCst);
                 let packed = PACKED_TOGGLE_SHORTCUT.load(Ordering::SeqCst);
-                // Register OS hotkey ONLY when Premiere Pro is focused (when ArzPalette is focused,
+                // Register OS hotkey ONLY when Adobe Premiere is focused (when ArzPalette is focused,
                 // WH_KEYBOARD_LL already catches toggle without stealing Ctrl+Space from Wispr Flow!)
                 let in_premiere = !rec && host == ActiveHostApp::PremierePro;
 
@@ -608,7 +610,7 @@ mod win_impl {
                         let p_hwnd = LAST_PREMIERE_HWND.load(Ordering::SeqCst);
                         let _ = app_tx.send(HotkeyEvent::ShowPalette {
                             premiere_hwnd: p_hwnd,
-                            window_title: "Adobe Premiere Pro".into(),
+                            window_title: "Adobe Premiere".into(),
                         });
                         egui_ctx.request_repaint();
                         post_wakeup_nudge();
@@ -850,11 +852,11 @@ mod win_impl {
 
     pub fn trigger_premiere_menu(path: &[String]) -> Result<(), String> {
         let hwnd =
-            focus_premiere_window().ok_or_else(|| "Premiere Pro window not active".to_string())?;
+            focus_premiere_window().ok_or_else(|| "Adobe Premiere window not active".to_string())?;
         unsafe {
             let root_menu = GetMenu(hwnd);
             if root_menu.0.is_null() {
-                return Err("Premiere Pro menu bar unavailable".to_string());
+                return Err("Adobe Premiere menu bar unavailable".to_string());
             }
             let cmd_id = find_menu_item_recursive(root_menu, path)
                 .ok_or_else(|| format!("Menu item not found: {}", path.join(" > ")))?;

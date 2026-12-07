@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! ARZ-Excalibur — True Transparent Glass Overlay (`Version A`), 3-Column Premiere 2027 Live Video Boxes,
-//! Streaming `.prfpset` + Custom-Bin Compiler, and Zero-Lag Premiere Pro Bridge.
+//! Streaming `.prfpset` + Custom-Bin Compiler, and Zero-Lag Adobe Premiere Bridge.
 
 mod adobe_previews;
 mod bridge;

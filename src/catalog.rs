@@ -1,4 +1,4 @@
-//! Complete Premiere Pro Command Catalog + Live `QE DOM` Host Effects/Plugins/Transitions Inventory
+//! Complete Adobe Premiere Command Catalog + Live `QE DOM` Host Effects/Plugins/Transitions Inventory
 //! + Built-in Adobe Dictionary + Dynamic `.prfpset` Presets + User Macros.
 
 use crate::macro_engine::UserMacro;
@@ -11,7 +11,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-/// Live inventory reported directly by Premiere Pro (`qe.project.get*List()`) and cached to disk
+/// Live inventory reported directly by Adobe Premiere (`qe.project.get*List()`) and cached to disk
 /// so ALL native Adobe effects/transitions AND all third-party plugins (`.aex`/`.prm`/VST) appear immediately!
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PremiereHostInventory {

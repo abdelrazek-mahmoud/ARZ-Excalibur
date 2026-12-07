@@ -1,22 +1,22 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<ExtensionManifest Version="7.0" ExtensionBundleId="com.arz.excalibur.bridge" ExtensionBundleVersion="0.4.0" ExtensionBundleName="ARZ-Excalibur">
+<ExtensionManifest Version="7.0" ExtensionBundleId="com.arz.excalibur.bridge" ExtensionBundleVersion="1.0.0" ExtensionBundleName="ARZ Excalibur" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
     <ExtensionList>
-        <Extension Id="com.arz.excalibur.bridge" Version="0.4.0"/>
-        <Extension Id="com.arz.excalibur.settings" Version="0.4.0"/>
+        <Extension Id="com.arz.excalibur.bridge" Version="1.0.0"/>
+        <Extension Id="com.arz.excalibur.settings" Version="1.0.0"/>
     </ExtensionList>
     <ExecutionEnvironment>
         <HostList>
-            <Host Name="PPRO" Version="[14.0,99.9]"/>
+            <Host Name="PPRO" Version="[12.0,99.9]"/>
         </HostList>
         <LocaleList>
             <Locale Code="All"/>
         </LocaleList>
         <RequiredRuntimeList>
-            <RequiredRuntime Name="CSXS" Version="9.0"/>
+            <RequiredRuntime Name="CSXS" Version="8.0"/>
         </RequiredRuntimeList>
     </ExecutionEnvironment>
     <DispatchInfoList>
-        <!-- Auto-starts when Premiere Pro opens; spawns & manages bin/ARZ-Excalibur.exe -->
+        <!-- Auto-starts when Adobe Premiere opens; spawns & manages bin/ARZ-Excalibur.exe -->
         <Extension Id="com.arz.excalibur.bridge">
             <DispatchInfo>
                 <Resources>
@@ -25,6 +25,8 @@
                     <CEFCommandLine>
                         <Parameter>--enable-nodejs</Parameter>
                         <Parameter>--mixed-context</Parameter>
+                        <Parameter>--allow-file-access</Parameter>
+                        <Parameter>--allow-file-access-from-files</Parameter>
                     </CEFCommandLine>
                 </Resources>
                 <Lifecycle>
@@ -47,7 +49,7 @@
             </DispatchInfo>
         </Extension>
 
-        <!-- Full 2-Tab Premiere Pro Settings & Macro Builder: Window > Extensions > ARZ-Excalibur Settings -->
+        <!-- Full 2-Tab Adobe Premiere Panel, Settings & Macro Builder: Window > Extensions > ARZ Excalibur -->
         <Extension Id="com.arz.excalibur.settings">
             <DispatchInfo>
                 <Resources>
@@ -55,22 +57,24 @@
                     <CEFCommandLine>
                         <Parameter>--enable-nodejs</Parameter>
                         <Parameter>--mixed-context</Parameter>
+                        <Parameter>--allow-file-access</Parameter>
+                        <Parameter>--allow-file-access-from-files</Parameter>
                     </CEFCommandLine>
                 </Resources>
                 <Lifecycle>
                     <AutoVisible>true</AutoVisible>
                 </Lifecycle>
                 <UI>
-                    <Type>ModalDialog</Type>
-                    <Menu>ARZ-Excalibur Settings</Menu>
+                    <Type>Panel</Type>
+                    <Menu>ARZ Excalibur</Menu>
                     <Geometry>
                         <Size>
-                            <Height>640</Height>
-                            <Width>780</Width>
+                            <Height>600</Height>
+                            <Width>720</Width>
                         </Size>
                         <MinSize>
-                            <Height>560</Height>
-                            <Width>700</Width>
+                            <Height>360</Height>
+                            <Width>400</Width>
                         </MinSize>
                     </Geometry>
                     <Icons>

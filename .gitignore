@@ -5,3 +5,4 @@
 /target/release/*
 !/target/release/arz-excalibur.exe
 *.pdb
+/dist/

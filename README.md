@@ -1,28 +1,33 @@
 # ARZ-Excalibur v1.0.0
 
-**Native Rust Spotlight Command Bar, 60-FPS Real Timeline Frame Preview Grid, `.prfpset` XML Compiler & Macro Engine for Adobe Premiere Pro (including Premiere Pro 2027)**
+**Native Rust Spotlight Command Bar, 60-FPS Effect Video Preview Grid, `.prfpset` XML Compiler & Macro Engine for Adobe Premiere**
 
-Built with **ARZ Studio's** signature **Noir & Brass (`#110E0A` · `#DB9B3E` · `#F4EEE6`)** visual identity — combining zero-latency native `Rust` execution (`WH_KEYBOARD_LL` + `egui` GPU rendering + `quick-xml`) with an auto-managed Adobe Premiere Pro lifecycle.
+Built by **ARZ Studio** with a **True Transparent Glass UI** — combining zero-latency native `Rust` execution (`WH_KEYBOARD_LL` + `egui` GPU rendering + `quick-xml`) with an auto-managed Adobe Premiere lifecycle and official CEP Panel integration.
 
 ---
 
 ## Key Features
 
-- **Premiere-Bound Auto Lifecycle (Zero 24/7 Background Bloat):** Starts silently in hidden HUD mode (`--managed-by-premiere`) **only** when Adobe Premiere Pro opens, and terminates automatically the instant Premiere Pro closes.
-- **Minimalist Noir & Brass Command Bar (`Alt + Space`):** Sleek centered `64px` obsidian bar (`#110E0A`) featuring the custom **ARZ Excalibur** watermark emblem; expands dynamically into a **3-Column Visual Square Grid** on first keystroke.
-- **60-FPS Real Timeline Clip-Frame Previews:** Captures the active playhead frame directly from Premiere Pro (`exportFramePNG`) and renders real-time pixel & motion previews (`Warp Stabilizer` optical tracking, `Gaussian Blur`, `Lumetri Color` split-wipe, `Transform / Scale` zoom, `Crop`, `Transitions`, and live audio waveforms) as you navigate cards with the arrow keys (`←` `→` `↑` `↓`).
+- **Premiere-Bound Auto Lifecycle (Zero 24/7 Background Bloat):** Starts silently (`--managed-by-premiere`) **only** when Adobe Premiere opens, and terminates automatically the instant Adobe Premiere closes.
+- **True Transparent Spotlight Command Bar (`Alt + Space`):** Sleek glass search bar that expands into a **3-Column Visual Effect Preview Grid** displaying live Adobe Premiere effect video previews and custom preset bin folders.
+- **Streaming `.prfpset` Preset Compiler:** Automatically discovers and parses Adobe Premiere's `Effect Presets and Custom Items.prfpset` plus Factory & Lumetri presets via `quick-xml` with live `notify` hot-reload and low memory usage even on 1 GB+ preset files.
 - **Inline Relative Calculator (`+`, `-`, `*`, `/`, `%`) + Keyframes:** Modify `Scale`, `Position`, `Rotation`, `Anchor Point`, `Opacity`, and `Volume` across all selected timeline clips at once, or drop keyframes at the playhead.
-- **Streaming `.prfpset` Preset Compiler:** Automatically discovers and parses Premiere Pro's `Effect Presets and Custom Items.prfpset` via `quick-xml` with live `notify` hot-reload whenever new presets are saved.
-- **Direct Win32 Menu-Bar Execution (`WM_COMMAND`):** Triggers top-menu Premiere commands (`Scale to Frame Size`, `Set to Frame Size`, `Scene Edit Detection`, `Audio Gain`, `Render In to Out`) without moving the cursor or requiring Premiere keyboard shortcuts.
-- **Full 2-Tab Premiere Settings & Visual Macro Builder:** Accessible inside Premiere via `Window > Extensions > ARZ-Excalibur Settings` to toggle command visibility, bind direct per-command hotkeys, switch between Grid and Classic List layouts, and construct multi-step **User Macros**.
+- **Direct Win32 Menu-Bar Execution (`WM_COMMAND`):** Triggers top-menu Adobe Premiere commands (`Scale to Frame Size`, `Set to Frame Size`, `Scene Edit Detection`, `Audio Gain`, `Render In to Out`) without moving the cursor.
+- **Dockable Adobe Premiere Panel & Visual Macro Builder:** Accessible directly inside Adobe Premiere via **`Window > Extensions > ARZ Excalibur`** to launch the Command Bar in one click, bind direct per-command hotkeys, switch between Grid and Compact List layouts, and build multi-step **User Macros**.
 
 ---
 
 ## Quick Installation (Windows x64)
 
-1. Run [`run-arz-excalibur.bat`](./run-arz-excalibur.bat) (or execute `powershell -ExecutionPolicy Bypass -File .\install-premiere-bridge.ps1`).
-2. Open **Adobe Premiere Pro** (2020 – 2027).
-3. Press **`Alt + Space`** to summon **ARZ-Excalibur**, or open **`Window > Extensions > ARZ-Excalibur Settings`** to customize shortcuts and macros.
+### Option A — Signed ZXP Package (Recommended / Adobe Exchange)
+1. Install **`ARZ-Excalibur-v1.0.0.zxp`** via **Adobe Creative Cloud** (Adobe Exchange) or any Adobe ZXP installer (such as ZXPInstaller or Anastasiy's Extension Manager).
+2. Restart **Adobe Premiere**.
+3. Open **`Window > Extensions > ARZ Excalibur`** to access the panel and click **Open Command Bar**, or press **`Alt + Space`** directly inside Adobe Premiere.
+
+### Option B — Windows x64 Portable Bundle (`ARZ-Excalibur-v1.0.0-Windows-x64.zip`)
+1. Extract `ARZ-Excalibur-v1.0.0-Windows-x64.zip` and run [`run-arz-excalibur.bat`](./run-arz-excalibur.bat) (or execute `powershell -ExecutionPolicy Bypass -File .\install-premiere-bridge.ps1`).
+2. Restart **Adobe Premiere**.
+3. Open **`Window > Extensions > ARZ Excalibur`** or press **`Alt + Space`** to summon the Command Bar.
 
 ---
 

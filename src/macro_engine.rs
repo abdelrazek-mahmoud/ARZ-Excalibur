@@ -11,16 +11,16 @@ use std::time::Duration;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "step_type", rename_all = "snake_case")]
 pub enum MacroStep {
-    /// Enqueue a Premiere Pro ExtendScript bridge command
+    /// Enqueue an Adobe Premiere ExtendScript bridge command
     Premiere(PremiereCommand),
-    /// Synthesize a keyboard shortcut directly into Premiere Pro (`SendInput`)
+    /// Synthesize a keyboard shortcut directly into Adobe Premiere (`SendInput`)
     KeyShortcut {
         key_code: u16,
         ctrl: bool,
         alt: bool,
         shift: bool,
     },
-    /// Click a top-level Premiere Pro menu path via Win32 `WM_COMMAND`
+    /// Click a top-level Adobe Premiere menu path via Win32 `WM_COMMAND`
     MenuClick {
         menu_path: Vec<String>,
     },

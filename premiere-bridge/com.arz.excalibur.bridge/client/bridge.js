@@ -1,5 +1,5 @@
-// Auto-spawns bin/ARZ-Excalibur.exe strictly when Premiere Pro opens,
-// and shuts it down cleanly the moment Premiere Pro closes.
+// Auto-spawns bin/ARZ-Excalibur.exe strictly when Adobe Premiere opens,
+// and shuts it down cleanly the moment Adobe Premiere closes.
 (function () {
     var BRIDGE_URL = "http://127.0.0.1:49872";
     var cep = window.__adobe_cep__;

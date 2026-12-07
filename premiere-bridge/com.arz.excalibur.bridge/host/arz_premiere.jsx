@@ -1,4 +1,4 @@
-// ARZ-Excalibur — Clean-Room Adobe Premiere Pro ExtendScript Host Layer
+// ARZ-Excalibur — Clean-Room Adobe Premiere ExtendScript Host Layer
 // 100% readable source, zero license checks, zero external telemetry.
 
 if (typeof $ === "undefined") {

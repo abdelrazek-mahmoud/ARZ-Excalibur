@@ -1,5 +1,5 @@
 //! Real Clip-Frame + 60-FPS Visual Effect Preview Engine (`PreviewFrameBank` + `draw_effect_preview`).
-//! Captures the actual video frame at Premiere Pro's playhead (`exportFramePNG`) and precomputes
+//! Captures the actual video frame at Adobe Premiere's playhead (`exportFramePNG`) and precomputes
 //! real pixel-filtered variants (Gaussian Blur, Lumetri Grade) so hovering/selecting any card
 //! previews the effect directly on the editor's real timeline footage at 60 FPS!
 

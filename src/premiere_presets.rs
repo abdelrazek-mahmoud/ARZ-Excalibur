@@ -162,7 +162,7 @@ pub fn discover_all_prfpset_files(
                         .map(|n| {
                             n.to_string_lossy()
                                 .to_lowercase()
-                                .starts_with("adobe premiere pro")
+                                .starts_with("adobe premiere")
                         })
                         .unwrap_or(false)
             })
@@ -193,31 +193,35 @@ pub fn discover_all_prfpset_files(
 
 pub fn discover_latest_user_prfpset_file() -> Option<PathBuf> {
     let user_profile = std::env::var_os("USERPROFILE")?;
-    let adobe_ppro = Path::new(&user_profile)
-        .join("Documents")
-        .join("Adobe")
-        .join("Premiere Pro");
-    if !adobe_ppro.is_dir() {
+    let adobe_docs = Path::new(&user_profile).join("Documents").join("Adobe");
+    let doc_roots: Vec<PathBuf> = ["Premiere Pro", "Premiere"]
+        .iter()
+        .map(|sub| adobe_docs.join(sub))
+        .filter(|p| p.is_dir())
+        .collect();
+    if doc_roots.is_empty() {
         return None;
     }
 
     let mut candidates: Vec<((String, std::time::SystemTime), PathBuf)> = Vec::new();
-    if let Ok(versions) = fs::read_dir(&adobe_ppro) {
-        for ver_entry in versions.flatten() {
-            let ver_path = ver_entry.path();
-            if !ver_path.is_dir() {
-                continue;
-            }
-            let ver_name = ver_entry.file_name().to_string_lossy().to_string();
-            if let Ok(children) = fs::read_dir(&ver_path) {
-                for child in children.flatten() {
-                    let cpath = child.path();
-                    let cname = child.file_name().to_string_lossy().to_lowercase();
-                    if cpath.is_dir() && cname.starts_with("profile-") {
-                        let prfpset = cpath.join("Effect Presets and Custom Items.prfpset");
-                        if let Ok(meta) = fs::metadata(&prfpset) {
-                            let mtime = meta.modified().unwrap_or(UNIX_EPOCH);
-                            candidates.push(((ver_name.clone(), mtime), prfpset));
+    for adobe_ppro in &doc_roots {
+        if let Ok(versions) = fs::read_dir(adobe_ppro) {
+            for ver_entry in versions.flatten() {
+                let ver_path = ver_entry.path();
+                if !ver_path.is_dir() {
+                    continue;
+                }
+                let ver_name = ver_entry.file_name().to_string_lossy().to_string();
+                if let Ok(children) = fs::read_dir(&ver_path) {
+                    for child in children.flatten() {
+                        let cpath = child.path();
+                        let cname = child.file_name().to_string_lossy().to_lowercase();
+                        if cpath.is_dir() && cname.starts_with("profile-") {
+                            let prfpset = cpath.join("Effect Presets and Custom Items.prfpset");
+                            if let Ok(meta) = fs::metadata(&prfpset) {
+                                let mtime = meta.modified().unwrap_or(UNIX_EPOCH);
+                                candidates.push(((ver_name.clone(), mtime), prfpset));
+                            }
                         }
                     }
                 }
