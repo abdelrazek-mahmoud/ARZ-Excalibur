@@ -1,0 +1,414 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>ARZ Excalibur Command Bar</title>
+  <style>
+    :root {
+      --canvas: #141418;
+      --glass: rgba(28, 28, 33, 0.94);
+      --card: rgba(38, 38, 44, 0.88);
+      --card-sel: rgba(245, 128, 34, 0.22);
+      --rim: rgba(255, 255, 255, 0.12);
+      --rim-soft: rgba(255, 255, 255, 0.07);
+      --text: #F5F5F7;
+      --muted: #A2A2A8;
+      --accent: #F58022;
+      --accent-hi: #FF9638;
+      --accent-glow: rgba(245, 128, 34, 0.38);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 14px;
+      height: 100vh;
+      background: radial-gradient(circle at 50% 0%, rgba(245, 128, 34, 0.16) 0%, #141418 62%);
+      color: var(--text);
+      font-family: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      user-select: none;
+    }
+    .spotlight-shell {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      background: var(--glass);
+      border: 1px solid var(--rim);
+      border-radius: 18px;
+      padding: 14px 16px 10px;
+      box-shadow: 0 22px 60px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+    }
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+    .brand img.icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      box-shadow: 0 0 12px rgba(245, 128, 34, 0.3);
+    }
+    .brand img.logo {
+      height: 24px;
+      opacity: 0.96;
+    }
+    .hint {
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .kbd {
+      display: inline-block;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid var(--rim);
+      border-radius: 5px;
+      padding: 1px 5px;
+      font-size: 10.5px;
+      color: #E5E5EC;
+    }
+    .search-pill {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(18, 18, 22, 0.92);
+      border: 1.5px solid var(--accent);
+      border-radius: 999px;
+      padding: 10px 16px;
+      box-shadow: 0 0 0 3px rgba(245, 128, 34, 0.15), 0 0 22px var(--accent-glow);
+      margin-bottom: 12px;
+    }
+    .search-pill svg {
+      width: 17px;
+      height: 17px;
+      stroke: var(--accent-hi);
+      flex-shrink: 0;
+    }
+    .search-pill input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      color: var(--text);
+      font-size: 14.5px;
+      outline: none;
+    }
+    .search-pill input::placeholder { color: var(--muted); }
+    .math-badge {
+      display: none;
+      background: rgba(245, 128, 34, 0.2);
+      border: 1px solid var(--accent);
+      color: var(--accent-hi);
+      border-radius: 999px;
+      padding: 2px 9px;
+      font-size: 11.5px;
+      font-weight: 700;
+    }
+    .results-wrap {
+      flex: 1;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+    .results-wrap::-webkit-scrollbar { width: 6px; }
+    .results-wrap::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.16);
+      border-radius: 999px;
+    }
+    .results-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 9px;
+    }
+    .results-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .item-card {
+      background: var(--card);
+      border: 1px solid var(--rim-soft);
+      border-radius: 12px;
+      padding: 11px 12px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 7px;
+      transition: all 0.1s ease;
+    }
+    .results-list .item-card {
+      flex-direction: row;
+      align-items: center;
+      padding: 8px 12px;
+    }
+    .item-card:hover {
+      border-color: rgba(245, 128, 34, 0.55);
+      background: rgba(54, 46, 42, 0.85);
+    }
+    .item-card.selected {
+      border-color: var(--accent-hi);
+      background: var(--card-sel);
+      box-shadow: 0 0 16px rgba(245, 128, 34, 0.25);
+    }
+    .item-name {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .item-badge {
+      display: inline-block;
+      align-self: flex-start;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--muted);
+      border: 1px solid var(--rim-soft);
+    }
+    .badge-macro {
+      background: rgba(245, 128, 34, 0.2);
+      color: var(--accent-hi);
+      border-color: rgba(245, 128, 34, 0.45);
+    }
+    .badge-fx {
+      background: rgba(96, 165, 250, 0.15);
+      color: #93C5FD;
+      border-color: rgba(96, 165, 250, 0.32);
+    }
+    .badge-tr {
+      background: rgba(167, 139, 250, 0.15);
+      color: #C4B5FD;
+      border-color: rgba(167, 139, 250, 0.32);
+    }
+    .badge-clip {
+      background: rgba(52, 211, 153, 0.14);
+      color: #6EE7B7;
+      border-color: rgba(52, 211, 153, 0.3);
+    }
+    .badge-preset {
+      background: rgba(251, 191, 36, 0.15);
+      color: #FCD34D;
+      border-color: rgba(251, 191, 36, 0.34);
+    }
+    .footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px solid var(--rim-soft);
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    #cbStatus { color: var(--accent-hi); font-weight: 500; }
+  </style>
+</head>
+<body>
+  <div class="spotlight-shell">
+    <div class="top-bar">
+      <div class="brand">
+        <img class="icon" src="./icon.png" alt="Icon" />
+        <img class="logo" src="./logo.png" alt="ARZ Excalibur" />
+      </div>
+      <div class="hint">
+        <span class="kbd">↑</span><span class="kbd">↓</span><span class="kbd">←</span><span class="kbd">→</span> Navigate &nbsp;
+        <span class="kbd">Enter</span> Apply &nbsp;
+        <span class="kbd">Esc</span> Close
+      </div>
+    </div>
+
+    <div class="search-pill">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="11" r="7"></circle>
+        <line x1="20" y1="20" x2="16.2" y2="16.2"></line>
+      </svg>
+      <input id="cbSearch" type="text" autofocus placeholder="Search effects, macros, commands, or math (e.g. scale *1.15, opacity 50)..." />
+      <span id="mathBadge" class="math-badge"></span>
+    </div>
+
+    <div class="results-wrap">
+      <div id="cbResults" class="results-grid"></div>
+    </div>
+
+    <div class="footer">
+      <div id="cbStatus">Ready</div>
+      <div id="cbCount">0 items</div>
+    </div>
+  </div>
+
+  <script src="./arz_cep_engine.js"></script>
+  <script>
+    const Engine = window.ArzCepEngine;
+    let settings = Engine.getDefaultSettings();
+    let macros = [];
+    let catalog = [];
+    let filtered = [];
+    let selectedIndex = 0;
+    let currentMathExpr = "";
+
+    function closeWindow() {
+      if (window.__adobe_cep__ && typeof window.__adobe_cep__.closeExtension === "function") {
+        window.__adobe_cep__.closeExtension();
+      } else {
+        window.close();
+      }
+    }
+
+    function getBadgeInfo(item) {
+      const cat = item.category || "";
+      if (cat === "UserMacro" || (item.id && item.id.startsWith("macro."))) {
+        return { text: "Macro", cls: "badge-macro" };
+      }
+      if (cat === "VideoEffect") return { text: "Video FX", cls: "badge-fx" };
+      if (cat === "AudioEffect") return { text: "Audio FX", cls: "badge-fx" };
+      if (cat === "VideoTransition" || cat === "AudioTransition") return { text: "Transition", cls: "badge-tr" };
+      if (cat === "UserPreset") return { text: "Preset", cls: "badge-preset" };
+      return { text: "Clip", cls: "badge-clip" };
+    }
+
+    function splitQueryAndMath(raw) {
+      const trimmed = raw.trim();
+      const m = trimmed.match(/^(.+?)\s+([+\-*/%]?\d+(?:\.\d+)?)$/);
+      if (m) {
+        return { query: m[1].trim().toLowerCase(), mathExpr: m[2].trim() };
+      }
+      return { query: trimmed.toLowerCase(), mathExpr: "" };
+    }
+
+    function filterCatalog() {
+      const raw = document.getElementById("cbSearch").value;
+      const parsed = splitQueryAndMath(raw);
+      currentMathExpr = parsed.mathExpr;
+      const mathBadge = document.getElementById("mathBadge");
+      if (currentMathExpr) {
+        mathBadge.textContent = "Calc: " + currentMathExpr;
+        mathBadge.style.display = "inline-block";
+      } else {
+        mathBadge.style.display = "none";
+      }
+
+      const hiddenSet = new Set(settings.hidden_ids || []);
+      const q = parsed.query;
+      filtered = catalog.filter(item => {
+        if (hiddenSet.has(item.id)) return false;
+        if (!q) return true;
+        const hay = ((item.folder_path || "") + " " + item.name + " " + (item.category || "")).toLowerCase();
+        return q.split(/\s+/).every(tok => hay.includes(tok));
+      }).slice(0, 60);
+
+      selectedIndex = 0;
+      renderResults();
+    }
+
+    function renderResults() {
+      const box = document.getElementById("cbResults");
+      box.className = settings.grid_mode !== false ? "results-grid" : "results-list";
+      box.innerHTML = "";
+      document.getElementById("cbCount").textContent = filtered.length + " of " + catalog.length + " items";
+
+      const frag = document.createDocumentFragment();
+      filtered.forEach((item, idx) => {
+        const card = document.createElement("div");
+        card.className = "item-card" + (idx === selectedIndex ? " selected" : "");
+        card.dataset.idx = String(idx);
+
+        const nm = document.createElement("div");
+        nm.className = "item-name";
+        nm.textContent = item.name;
+
+        const b = getBadgeInfo(item);
+        const badge = document.createElement("span");
+        badge.className = "item-badge " + b.cls;
+        badge.textContent = item.folder_path ? (b.text + " • " + item.folder_path) : b.text;
+
+        card.append(nm, badge);
+        card.addEventListener("click", () => {
+          selectedIndex = idx;
+          executeSelected();
+        });
+        frag.appendChild(card);
+      });
+      box.appendChild(frag);
+      scrollSelectedIntoView();
+    }
+
+    function scrollSelectedIntoView() {
+      const sel = document.querySelector("#cbResults .item-card.selected");
+      if (sel && typeof sel.scrollIntoView === "function") {
+        sel.scrollIntoView({ block: "nearest" });
+      }
+    }
+
+    async function executeSelected() {
+      const item = filtered[selectedIndex];
+      if (!item) return;
+      document.getElementById("cbStatus").textContent = "Applying " + item.name + "...";
+      const res = await Engine.executeCatalogItem(item, currentMathExpr, macros);
+      if (res && res.ok) {
+        document.getElementById("cbStatus").textContent = "Applied: " + item.name;
+        closeWindow();
+      } else {
+        document.getElementById("cbStatus").textContent = (res && res.error) ? res.error : "Action failed";
+      }
+    }
+
+    document.getElementById("cbSearch").addEventListener("input", filterCatalog);
+
+    window.addEventListener("keydown", (e) => {
+      const cols = settings.grid_mode !== false ? 3 : 1;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeWindow();
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        executeSelected();
+      } else if (e.key === "ArrowRight") {
+        if (filtered.length) {
+          e.preventDefault();
+          selectedIndex = Math.min(filtered.length - 1, selectedIndex + 1);
+          renderResults();
+        }
+      } else if (e.key === "ArrowLeft") {
+        if (filtered.length) {
+          e.preventDefault();
+          selectedIndex = Math.max(0, selectedIndex - 1);
+          renderResults();
+        }
+      } else if (e.key === "ArrowDown") {
+        if (filtered.length) {
+          e.preventDefault();
+          selectedIndex = Math.min(filtered.length - 1, selectedIndex + cols);
+          renderResults();
+        }
+      } else if (e.key === "ArrowUp") {
+        if (filtered.length) {
+          e.preventDefault();
+          selectedIndex = Math.max(0, selectedIndex - cols);
+          renderResults();
+        }
+      }
+    });
+
+    async function init() {
+      settings = Engine.loadSettings();
+      macros = Engine.loadMacros();
+      catalog = await Engine.loadFullCatalog(macros);
+      document.getElementById("cbStatus").textContent = "Engine Ready • " + catalog.length + " items";
+      filterCatalog();
+      document.getElementById("cbSearch").focus();
+    }
+    init();
+  </script>
+</body>
+</html>

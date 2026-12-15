@@ -21,7 +21,7 @@
     body {
       background: radial-gradient(circle at 50% 0%, rgba(245, 128, 34, 0.11) 0%, rgba(24, 24, 27, 1) 58%);
       color: var(--text);
-      font-family: "Inter", "Segoe UI", sans-serif;
+      font-family: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
       margin: 0;
       padding: 14px 18px;
       height: 100vh;
@@ -104,7 +104,6 @@
     .tab-pane { display: none; flex: 1; overflow: hidden; flex-direction: column; }
     .tab-pane.active { display: flex; }
 
-    /* Glowing Orange Pill Search Input (Matches Version A Overlay) */
     .toolbar {
       display: flex;
       gap: 10px;
@@ -179,11 +178,28 @@
       filter: brightness(1.06);
       box-shadow: 0 0 22px rgba(245, 128, 34, 0.50);
     }
+    .btn-run {
+      background: rgba(245, 128, 34, 0.14);
+      color: var(--accent-hi);
+      border: 1px solid rgba(245, 128, 34, 0.38);
+      border-radius: 999px;
+      padding: 4px 10px;
+      cursor: pointer;
+      font-size: 11.5px;
+      font-weight: 600;
+      transition: all 0.12s ease;
+      white-space: nowrap;
+    }
+    .btn-run:hover {
+      background: var(--accent);
+      color: #160D04;
+    }
 
     .cmd-header {
       display: grid;
-      grid-template-columns: 46px 1fr 180px 34px;
+      grid-template-columns: 42px 1fr 74px 150px 32px;
       align-items: center;
+      gap: 6px;
       padding: 8px 14px;
       background: rgba(18, 18, 20, 0.72);
       border: 1px solid var(--rim);
@@ -207,8 +223,9 @@
     }
     .cmd-row {
       display: grid;
-      grid-template-columns: 46px 1fr 180px 34px;
+      grid-template-columns: 42px 1fr 74px 150px 32px;
       align-items: center;
+      gap: 6px;
       padding: 7px 14px;
       border-bottom: 1px solid var(--rim-soft);
       font-size: 13px;
@@ -259,17 +276,36 @@
       margin-bottom: 12px;
       box-shadow: 0 0 20px rgba(245, 128, 34, 0.18);
     }
+    .macro-step-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 6px;
+    }
     .step-chip {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid var(--rim);
+      background: rgba(245, 128, 34, 0.14);
+      border: 1px solid rgba(245, 128, 34, 0.35);
       border-radius: 999px;
       padding: 4px 12px;
       margin: 4px 6px 0 0;
       font-size: 12px;
+      color: var(--text);
     }
+    .step-chip button {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      cursor: pointer;
+      padding: 0;
+      font-size: 13px;
+      line-height: 1;
+    }
+    .step-chip button:hover { color: #ff6b6b; }
 
     .glass-card {
       border: 1px solid var(--rim);
@@ -306,12 +342,57 @@
       color: #E2E2E8;
       margin: 0 2px;
     }
+
+    #inlineSpotlightOverlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(12, 12, 15, 0.78);
+      backdrop-filter: blur(10px);
+      z-index: 999;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+    }
+    #inlineSpotlightOverlay.open { display: flex; }
+    .spotlight-modal {
+      width: min(620px, 100%);
+      max-height: 85vh;
+      background: rgba(30, 30, 34, 0.96);
+      border: 1px solid var(--accent);
+      border-radius: 18px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65), 0 0 24px rgba(245, 128, 34, 0.25);
+    }
+    .spotlight-results {
+      overflow-y: auto;
+      max-height: 360px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .spotlight-card {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--rim);
+      border-radius: 10px;
+      padding: 10px;
+      cursor: pointer;
+      font-size: 12.5px;
+    }
+    .spotlight-card:hover, .spotlight-card.sel {
+      border-color: var(--accent);
+      background: rgba(245, 128, 34, 0.18);
+    }
+
     @media (max-width: 580px) {
       body { padding: 8px 10px; }
       .glass-shell { padding: 12px 12px 10px; border-radius: 14px; }
       .brand-icon { width: 32px; height: 32px; }
       .brand-logo { height: 26px; }
-      .cmd-header, .cmd-row { grid-template-columns: 38px 1fr 125px 28px; padding: 6px 8px; }
+      .cmd-header, .cmd-row { grid-template-columns: 34px 1fr 64px 110px 26px; padding: 6px 8px; }
       .toolbar { flex-wrap: wrap; }
       .tab-btn { padding: 6px 12px; font-size: 11.5px; }
       .btn { padding: 6px 12px; font-size: 11.5px; }
@@ -328,13 +409,12 @@
       <div class="header-actions">
         <button id="launchOverlayHeaderBtn" class="btn btn-orange">Open Command Bar (Alt+Space)</button>
         <div class="tabs">
-          <button class="tab-btn active" data-tab="commandsPane">Commands & Presets</button>
+          <button class="tab-btn active" data-tab="commandsPane">Commands &amp; Presets</button>
           <button class="tab-btn" data-tab="generalPane">General Settings</button>
         </div>
       </div>
     </div>
 
-    <!-- TAB 1: COMMANDS, CUSTOM BINS, SHORTCUTS & MACRO BUILDER -->
     <div id="commandsPane" class="tab-pane active">
       <div class="toolbar">
         <div class="search-pill">
@@ -342,14 +422,14 @@
             <circle cx="11" cy="11" r="7"></circle>
             <line x1="20" y1="20" x2="16.2" y2="16.2"></line>
           </svg>
-          <input id="cmdSearch" type="text" placeholder="Search commands, effects, folders (Abdelrazek, ahmed, 1edit), presets..." />
+          <input id="cmdSearch" type="text" placeholder="Search commands, effects, transitions, presets, macros..." />
         </div>
         <button id="toggleMacroBtn" class="btn btn-orange">+ Add User Macro</button>
       </div>
 
       <div id="macroDrawer">
-        <div style="display:flex; gap:8px; margin-bottom:8px;">
-          <input id="macroName" type="text" placeholder="Macro Name (e.g. ARZ Fast Zoom + Blur)" style="flex:1;" />
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+          <input id="macroName" type="text" placeholder="Macro Name (e.g. ARZ Fast Zoom + Blur)" style="flex:1; min-width:170px;" />
           <select id="stepSelect">
             <option value="scale_115">Scale * 1.15 (Punch-In)</option>
             <option value="scale_100">Scale = 100% (Reset)</option>
@@ -366,24 +446,27 @@
           <button id="addStepBtn" class="btn">+ Step</button>
           <button id="saveMacroBtn" class="btn btn-orange">Save Macro</button>
         </div>
-        <div id="macroStepsList" style="min-height:22px;"></div>
+        <div class="macro-step-header">
+          <span id="macroStepCount">0 steps added — click + Step to chain actions</span>
+        </div>
+        <div id="macroStepsList" style="min-height:24px;"></div>
       </div>
 
       <div class="cmd-header">
         <span>Show</span>
-        <span>Folder / Command / Effect / Preset</span>
+        <span>Command / Effect / Transition / Macro</span>
+        <span style="text-align:center;">Action</span>
         <span style="text-align:center;">Direct Shortcut</span>
         <span></span>
       </div>
       <div id="cmdList" class="cmd-list"></div>
     </div>
 
-    <!-- TAB 2: GENERAL SETTINGS -->
     <div id="generalPane" class="tab-pane">
       <div class="glass-card">
         <div class="card-title">Primary Invocation Shortcut</div>
         <label style="font-size:12.5px; color:var(--muted); display:block; margin-bottom:10px;">
-          Click the pill below and press any key combination to summon the True Transparent ARZ-Excalibur overlay inside Adobe Premiere:
+          Click the pill below and press any key combination to summon the ARZ Excalibur Command Bar inside Adobe Premiere:
         </label>
         <div style="display:flex; gap:10px; align-items:center;">
           <input id="mainShortcutBox" type="text" readonly class="sc-input" style="font-size:15px !important; padding:10px 16px !important; flex:1;" />
@@ -392,34 +475,50 @@
       </div>
 
       <div class="glass-card">
-        <div class="card-title">Overlay View Mode</div>
+        <div class="card-title">Command Bar View Mode</div>
         <label style="display:flex; align-items:center; gap:10px; cursor:pointer; font-size:13.5px;">
           <input id="gridModeToggle" type="checkbox" checked />
-          <span>Enable 3-Column Boxes View with Live Adobe Premiere Effect Video Previews (Disable for compact list)</span>
+          <span>Enable 3-Column Boxes Grid View (Disable for compact list)</span>
         </label>
       </div>
 
       <div class="glass-card">
-        <div class="card-title">Premiere-Bound Runtime</div>
+        <div class="card-title">Cross-Platform Premiere Runtime</div>
         <div style="font-size:12.5px; color:var(--muted); line-height:1.65;">
-          • Runs silently in the background <strong style="color:var(--text);">only while Adobe Premiere is open</strong>, and exits automatically when Premiere closes.<br/>
+          • Works natively inside <strong style="color:var(--text);">Adobe Premiere on both macOS and Windows</strong> with instant local persistence and direct timeline execution.<br/>
+          • On Windows x64, the native Rust transparent overlay (<span class="kbd">Alt+Space</span>) runs silently only while Adobe Premiere is open.<br/>
           • Navigate with <span class="kbd">↑</span> <span class="kbd">↓</span> <span class="kbd">←</span> <span class="kbd">→</span> • Apply with <span class="kbd">Enter ↵</span> • Close with <span class="kbd">Esc</span>.
         </div>
       </div>
     </div>
 
     <div class="footer">
-      <div id="statusMsg">Connecting to ARZ-Excalibur...</div>
+      <div id="statusMsg">Loading ARZ Excalibur catalog...</div>
       <div style="display:flex; gap:8px;">
         <button id="saveAllBtn" class="btn btn-orange">Save Settings</button>
       </div>
     </div>
   </div>
 
+  <div id="inlineSpotlightOverlay">
+    <div class="spotlight-modal">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong style="color:var(--accent-hi); font-size:13.5px;">ARZ Excalibur Command Bar</strong>
+        <button id="closeSpotlightBtn" class="btn" style="padding:4px 10px;">Esc</button>
+      </div>
+      <div class="search-pill">
+        <input id="spotlightInput" type="text" placeholder="Type command, effect, macro, or math (e.g. scale *1.15)..." />
+      </div>
+      <div id="spotlightResults" class="spotlight-results"></div>
+    </div>
+  </div>
+
+  <script src="./arz_cep_engine.js"></script>
   <script>
-    const BRIDGE = "http://127.0.0.1:49872";
+    const Engine = window.ArzCepEngine;
+    const BRIDGE = Engine.BRIDGE_URL;
     let appState = {
-      settings: { toggle_shortcut: "Alt+Space", vk: 32, ctrl: false, alt: true, shift: false, grid_mode: true, hidden_ids: [], command_shortcuts: {} },
+      settings: Engine.getDefaultSettings(),
       catalog: [],
       macros: []
     };
@@ -441,6 +540,20 @@
       el.textContent = msg;
     }
 
+    async function runCatalogItem(item) {
+      setStatus("Running: " + item.name + "...");
+      const res = await Engine.executeCatalogItem(item, "", appState.macros);
+      if (res && res.ok) {
+        if (typeof res.completed === "number") {
+          setStatus("Executed macro '" + item.name + "' (" + res.completed + "/" + res.total + " steps)");
+        } else {
+          setStatus("Applied: " + item.name);
+        }
+      } else {
+        setStatus((res && res.error) ? (item.name + ": " + res.error) : ("Could not run " + item.name), false);
+      }
+    }
+
     function renderCatalog() {
       const q = document.getElementById("cmdSearch").value.trim().toLowerCase();
       const listEl = document.getElementById("cmdList");
@@ -449,7 +562,7 @@
       const scMap = appState.settings.command_shortcuts || {};
       const matched = appState.catalog.filter(item => {
         if (!q) return true;
-        const hay = ((item.folder_path || "") + " " + item.name).toLowerCase();
+        const hay = ((item.folder_path || "") + " " + item.name + " " + (item.category || "")).toLowerCase();
         return q.split(/\s+/).every(tok => hay.includes(tok));
       });
       const MAX_VISIBLE = 200;
@@ -476,10 +589,21 @@
           tag.className = "folder-tag";
           tag.textContent = item.folder_path;
           title.appendChild(tag);
+        } else if (isMacro) {
+          const tag = document.createElement("span");
+          tag.className = "folder-tag";
+          tag.textContent = "Macro";
+          title.appendChild(tag);
         }
         const nameSpan = document.createElement("span");
         nameSpan.textContent = item.name + (isMacro ? "  [User Macro]" : "");
         title.appendChild(nameSpan);
+
+        const runBtn = document.createElement("button");
+        runBtn.className = "btn-run";
+        runBtn.textContent = "▶ Run";
+        runBtn.title = "Apply directly to selected timeline clip(s)";
+        runBtn.addEventListener("click", () => runCatalogItem(item));
 
         const scBox = document.createElement("input");
         scBox.type = "text";
@@ -501,9 +625,9 @@
           if (isMacro) {
             appState.macros = appState.macros.filter(m => m.id !== item.id);
             appState.catalog = appState.catalog.filter(c => c.id !== item.id);
-            await fetch(BRIDGE + "/macros", { method: "POST", body: JSON.stringify(appState.macros) });
+            await Engine.saveMacros(appState.macros);
             renderCatalog();
-            setStatus("Macro deleted");
+            setStatus("Macro deleted: " + item.name);
           } else {
             delete appState.settings.command_shortcuts[item.id];
             scBox.value = "Click to bind";
@@ -511,13 +635,14 @@
           }
         });
 
-        row.append(chk, title, scBox, clr);
+        row.append(chk, title, runBtn, scBox, clr);
         frag.appendChild(row);
       });
+
       if (matched.length > MAX_VISIBLE) {
         const more = document.createElement("div");
         more.style.cssText = "padding:10px 14px; color:var(--muted); font-size:12px; text-align:center;";
-        more.textContent = `Showing ${MAX_VISIBLE} of ${matched.length} items — type in Search above to filter all ${appState.catalog.length} commands, folders & presets instantly.`;
+        more.textContent = `Showing ${MAX_VISIBLE} of ${matched.length} items — type in Search above to filter all ${appState.catalog.length} commands, effects & macros instantly.`;
         frag.appendChild(more);
       }
       listEl.appendChild(frag);
@@ -525,25 +650,13 @@
 
     async function pushSettings() {
       appState.settings.grid_mode = document.getElementById("gridModeToggle").checked;
-      try {
-        const r = await fetch(BRIDGE + "/settings", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(appState.settings)
-        });
-        const data = await r.json();
-        if (r.ok && data.ok !== false) {
-          setStatus("Settings synced live! Active shortcut: " + appState.settings.toggle_shortcut);
-        } else {
-          setStatus("Failed to save settings: " + (data.error || "Unknown error"), false);
-        }
-      } catch (_e) {
-        ensureBridgeStarted();
-        setStatus("Starting ARZ-Excalibur engine — try Save again in 1 second...", false);
-      }
+      const res = await Engine.saveSettings(appState.settings);
+      appState.settings = res.settings;
+      setStatus("Settings saved • Active shortcut: " + appState.settings.toggle_shortcut);
     }
 
-    function ensureBridgeStarted() {
+    function ensureWindowsEngineStarted() {
+      if (!Engine.isWindows) return;
       try {
         if (window.__adobe_cep__) {
           window.__adobe_cep__.requestOpenExtension("com.arz.excalibur.bridge", "");
@@ -560,6 +673,16 @@
       } catch (_e) {}
     }
 
+    function formatKeyEventCombo(e) {
+      const parts = [];
+      if (e.ctrlKey) parts.push("Ctrl");
+      if (e.altKey) parts.push("Alt");
+      if (e.shiftKey) parts.push("Shift");
+      const k = e.code === "Space" ? "Space" : (e.key.length === 1 ? e.key.toUpperCase() : e.key);
+      parts.push(k);
+      return parts.join("+");
+    }
+
     document.getElementById("mainShortcutBox").addEventListener("click", (e) => {
       if (activeRecInput) activeRecInput.el.classList.remove("rec");
       e.target.classList.add("rec");
@@ -568,36 +691,59 @@
     });
 
     window.addEventListener("keydown", (e) => {
-      if (!activeRecInput) return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (["Control", "Alt", "Shift", "Meta"].includes(e.key)) return;
-      if (e.key === "Escape") {
+      if (activeRecInput) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (["Control", "Alt", "Shift", "Meta"].includes(e.key)) return;
+        if (e.key === "Escape") {
+          activeRecInput.el.classList.remove("rec");
+          activeRecInput = null;
+          renderCatalog();
+          document.getElementById("mainShortcutBox").value = appState.settings.toggle_shortcut;
+          return;
+        }
+        const combo = formatKeyEventCombo(e);
         activeRecInput.el.classList.remove("rec");
+        activeRecInput.el.value = combo;
+        if (activeRecInput.kind === "main") {
+          appState.settings.toggle_shortcut = combo;
+          updateLaunchButtonLabel(combo);
+        } else {
+          if (!appState.settings.command_shortcuts) appState.settings.command_shortcuts = {};
+          appState.settings.command_shortcuts[activeRecInput.id] = combo;
+        }
         activeRecInput = null;
-        renderCatalog();
-        document.getElementById("mainShortcutBox").value = appState.settings.toggle_shortcut;
+        pushSettings();
         return;
       }
-      const parts = [];
-      if (e.ctrlKey) parts.push("Ctrl");
-      if (e.altKey) parts.push("Alt");
-      if (e.shiftKey) parts.push("Shift");
-      const k = e.code === "Space" ? "Space" : (e.key.length === 1 ? e.key.toUpperCase() : e.key);
-      parts.push(k);
-      const combo = parts.join("+");
 
-      activeRecInput.el.classList.remove("rec");
-      activeRecInput.el.value = combo;
-      if (activeRecInput.kind === "main") {
-        appState.settings.toggle_shortcut = combo;
-        updateLaunchButtonLabel(combo);
-      } else {
-        if (!appState.settings.command_shortcuts) appState.settings.command_shortcuts = {};
-        appState.settings.command_shortcuts[activeRecInput.id] = combo;
+      if (e.key === "Escape" && document.getElementById("inlineSpotlightOverlay").classList.contains("open")) {
+        closeInlineSpotlight();
+        return;
       }
-      activeRecInput = null;
-      pushSettings();
+
+      if (["Control", "Alt", "Shift", "Meta"].includes(e.key)) return;
+      const tag = (document.activeElement && document.activeElement.tagName || "").toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select") {
+        if (!e.altKey && !e.ctrlKey) return;
+      }
+      const combo = formatKeyEventCombo(e).toLowerCase();
+      if (combo === (appState.settings.toggle_shortcut || "Alt+Space").toLowerCase()) {
+        e.preventDefault();
+        openCommandBar();
+        return;
+      }
+      const scMap = appState.settings.command_shortcuts || {};
+      for (const cmdId of Object.keys(scMap)) {
+        if ((scMap[cmdId] || "").toLowerCase() === combo) {
+          const target = appState.catalog.find(c => c.id === cmdId);
+          if (target) {
+            e.preventDefault();
+            runCatalogItem(target);
+            return;
+          }
+        }
+      }
     });
 
     document.getElementById("cmdSearch").addEventListener("input", renderCatalog);
@@ -607,6 +753,9 @@
     document.getElementById("toggleMacroBtn").addEventListener("click", () => {
       const d = document.getElementById("macroDrawer");
       d.style.display = d.style.display === "block" ? "none" : "block";
+      if (d.style.display === "block") {
+        document.getElementById("macroName").focus();
+      }
     });
 
     function buildStepPayload(code) {
@@ -627,37 +776,64 @@
 
     function renderDraftSteps() {
       const box = document.getElementById("macroStepsList");
+      const countEl = document.getElementById("macroStepCount");
       box.innerHTML = "";
+      countEl.textContent = draftSteps.length === 0
+        ? "0 steps added — click + Step to chain actions"
+        : draftSteps.length + (draftSteps.length === 1 ? " step added" : " steps added");
       draftSteps.forEach((s, i) => {
         const chip = document.createElement("span");
         chip.className = "step-chip";
-        chip.textContent = (i + 1) + ". " + s.label;
+        const txt = document.createElement("span");
+        txt.textContent = (i + 1) + ". " + s.label;
+        const rm = document.createElement("button");
+        rm.textContent = "×";
+        rm.title = "Remove step";
+        rm.addEventListener("click", () => {
+          draftSteps.splice(i, 1);
+          renderDraftSteps();
+        });
+        chip.append(txt, rm);
         box.appendChild(chip);
       });
     }
 
     document.getElementById("addStepBtn").addEventListener("click", () => {
-      draftSteps.push(buildStepPayload(document.getElementById("stepSelect").value));
+      const payload = buildStepPayload(document.getElementById("stepSelect").value);
+      draftSteps.push(payload);
       renderDraftSteps();
+      setStatus("Added step " + draftSteps.length + ": " + payload.label);
     });
 
     document.getElementById("saveMacroBtn").addEventListener("click", async () => {
       const name = document.getElementById("macroName").value.trim();
-      if (!name || !draftSteps.length) {
-        setStatus("Enter a macro name and add at least 1 step", false);
+      if (!name) {
+        setStatus("Enter a macro name first", false);
         return;
       }
+      if (!draftSteps.length) {
+        draftSteps.push(buildStepPayload(document.getElementById("stepSelect").value));
+      }
+      const stepCount = draftSteps.length;
       const id = "macro." + Date.now();
-      const newMacro = { id, name, shortcut_vk: null, ctrl: false, alt: false, shift: false, steps: draftSteps.map(d => d.step) };
+      const newMacro = {
+        id,
+        name,
+        shortcut_vk: null,
+        ctrl: false,
+        alt: false,
+        shift: false,
+        steps: draftSteps.map(d => d.step)
+      };
       appState.macros.push(newMacro);
-      appState.catalog.unshift({ id, name, category: "UserMacro", has_submenu: false, enabled: true });
-      await fetch(BRIDGE + "/macros", { method: "POST", body: JSON.stringify(appState.macros) });
+      appState.catalog.unshift({ id, name, category: "UserMacro", has_submenu: false, enabled: true, _macro: newMacro });
+      await Engine.saveMacros(appState.macros);
       draftSteps = [];
       document.getElementById("macroName").value = "";
       renderDraftSteps();
       document.getElementById("macroDrawer").style.display = "none";
       renderCatalog();
-      setStatus("Saved User Macro: " + name);
+      setStatus(`Saved User Macro: ${name} (${stepCount} ${stepCount === 1 ? "step" : "steps"})`);
     });
 
     function updateLaunchButtonLabel(sc) {
@@ -665,54 +841,92 @@
       if (btn) btn.textContent = "Open Command Bar (" + (sc || "Alt+Space") + ")";
     }
 
-    async function openCommandBar(isRetry = false) {
-      try {
-        const r = await fetch(BRIDGE + "/open", { method: "POST" });
-        if (r.ok) {
-          setStatus("Command Bar opened • Press Esc to dismiss");
-          return;
-        }
-        throw new Error("HTTP " + r.status);
-      } catch (_e) {
-        ensureBridgeStarted();
-        if (!isRetry) {
-          setStatus("Starting ARZ-Excalibur engine...", true);
-          setTimeout(() => openCommandBar(true), 700);
-        } else {
-          setStatus("Engine starting — click Open Command Bar again in 1 second...", false);
+    function openInlineSpotlight() {
+      const ov = document.getElementById("inlineSpotlightOverlay");
+      ov.classList.add("open");
+      const inp = document.getElementById("spotlightInput");
+      inp.value = "";
+      renderSpotlightResults();
+      inp.focus();
+    }
+
+    function closeInlineSpotlight() {
+      document.getElementById("inlineSpotlightOverlay").classList.remove("open");
+    }
+
+    function renderSpotlightResults() {
+      const q = document.getElementById("spotlightInput").value.trim().toLowerCase();
+      const resBox = document.getElementById("spotlightResults");
+      resBox.innerHTML = "";
+      const matched = appState.catalog.filter(item => {
+        if (!q) return true;
+        return ((item.name || "") + " " + (item.category || "")).toLowerCase().includes(q);
+      }).slice(0, 18);
+      matched.forEach((item, idx) => {
+        const card = document.createElement("div");
+        card.className = "spotlight-card" + (idx === 0 ? " sel" : "");
+        card.textContent = item.name;
+        card.addEventListener("click", () => {
+          closeInlineSpotlight();
+          runCatalogItem(item);
+        });
+        resBox.appendChild(card);
+      });
+    }
+
+    document.getElementById("closeSpotlightBtn").addEventListener("click", closeInlineSpotlight);
+    document.getElementById("spotlightInput").addEventListener("input", renderSpotlightResults);
+    document.getElementById("spotlightInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        const first = document.querySelector("#spotlightResults .spotlight-card");
+        if (first) first.click();
+      } else if (e.key === "Escape") {
+        closeInlineSpotlight();
+      }
+    });
+
+    async function openCommandBar() {
+      if (Engine.isWindows) {
+        try {
+          const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+          const timer = ctrl ? setTimeout(() => ctrl.abort(), 800) : null;
+          const r = await fetch(BRIDGE + "/open", { method: "POST", signal: ctrl ? ctrl.signal : undefined });
+          if (timer) clearTimeout(timer);
+          if (r && r.ok) {
+            setStatus("Command Bar opened • Press Esc to dismiss");
+            return;
+          }
+        } catch (_e) {
+          ensureWindowsEngineStarted();
         }
       }
+      if (window.__adobe_cep__ && typeof window.__adobe_cep__.requestOpenExtension === "function") {
+        try {
+          window.__adobe_cep__.requestOpenExtension("com.arz.excalibur.commandbar", "");
+          setStatus("Command Bar opened • Press Esc to dismiss");
+          return;
+        } catch (_e2) {}
+      }
+      openInlineSpotlight();
+      setStatus("Command Bar opened • Press Esc to dismiss");
     }
 
-    document.getElementById("launchOverlayHeaderBtn").addEventListener("click", () => openCommandBar(false));
-    document.getElementById("testOpenBtn").addEventListener("click", () => openCommandBar(false));
+    document.getElementById("launchOverlayHeaderBtn").addEventListener("click", () => openCommandBar());
+    document.getElementById("testOpenBtn").addEventListener("click", () => openCommandBar());
 
-    function loadInitialState(attempt = 1) {
-      fetch(BRIDGE + "/state")
-        .then(r => r.json())
-        .then(d => {
-          if (d.settings) appState.settings = d.settings;
-          if (d.catalog) appState.catalog = d.catalog;
-          if (d.macros) appState.macros = d.macros;
-          const sc = appState.settings.toggle_shortcut || "Alt+Space";
-          document.getElementById("mainShortcutBox").value = sc;
-          updateLaunchButtonLabel(sc);
-          document.getElementById("gridModeToggle").checked = appState.settings.grid_mode !== false;
-          renderCatalog();
-          setStatus("Engine Online • " + appState.catalog.length + " Items Ready • Shortcut: " + sc);
-        })
-        .catch(() => {
-          ensureBridgeStarted();
-          document.getElementById("mainShortcutBox").value = "Alt+Space";
-          updateLaunchButtonLabel("Alt+Space");
-          if (attempt < 5) {
-            setStatus("Starting ARZ-Excalibur engine...", true);
-            setTimeout(() => loadInitialState(attempt + 1), 600);
-          } else {
-            setStatus("Waiting for ARZ-Excalibur engine...", false);
-          }
-        });
+    async function loadInitialState() {
+      appState.settings = Engine.loadSettings();
+      appState.macros = Engine.loadMacros();
+      const sc = appState.settings.toggle_shortcut || "Alt+Space";
+      document.getElementById("mainShortcutBox").value = sc;
+      updateLaunchButtonLabel(sc);
+      document.getElementById("gridModeToggle").checked = appState.settings.grid_mode !== false;
+
+      appState.catalog = await Engine.loadFullCatalog(appState.macros);
+      renderCatalog();
+      setStatus("Engine Ready • " + appState.catalog.length + " Commands, Effects & Macros Loaded");
     }
+
     loadInitialState();
   </script>
 </body>
