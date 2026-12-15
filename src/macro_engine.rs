@@ -73,3 +73,55 @@ pub fn execute_user_macro_async(user_macro: UserMacro, bridge: SharedBridgeState
         }
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cep_generated_macros_json_deserializes_cleanly() {
+        let cep_json = r#"[
+            {
+                "id": "macro.1765800000000",
+                "name": "mac1.1",
+                "shortcut_vk": null,
+                "ctrl": false,
+                "alt": false,
+                "shift": false,
+                "steps": [
+                    {
+                        "step_type": "premiere",
+                        "action": "set_clip_property",
+                        "component": "Motion",
+                        "param": "Scale",
+                        "op": "mul",
+                        "value": 1.15,
+                        "axis": null
+                    },
+                    {
+                        "step_type": "premiere",
+                        "action": "apply_effect",
+                        "name": "Gaussian Blur",
+                        "is_video": true
+                    },
+                    {
+                        "step_type": "premiere",
+                        "action": "apply_effect",
+                        "name": "Lumetri Color",
+                        "is_video": true
+                    },
+                    {
+                        "step_type": "wait_ms",
+                        "ms": 100
+                    }
+                ]
+            }
+        ]"#;
+
+        let parsed: Vec<UserMacro> =
+            serde_json::from_str(cep_json).expect("CEP macros.json must deserialize into Vec<UserMacro>");
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].name, "mac1.1");
+        assert_eq!(parsed[0].steps.len(), 4);
+    }
+}

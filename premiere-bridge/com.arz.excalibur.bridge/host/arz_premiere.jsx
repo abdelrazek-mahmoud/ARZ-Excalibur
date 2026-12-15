@@ -1,5 +1,6 @@
 // ARZ-Excalibur — Clean-Room Adobe Premiere ExtendScript Host Layer
 // 100% readable source, zero license checks, zero external telemetry.
+// Cross-platform compatible with both macOS and Windows Adobe Premiere.
 
 if (typeof $ === "undefined") {
     $ = {};
@@ -10,10 +11,17 @@ $.arzExcalibur = (function () {
 
     function ensureQE() {
         if (!qeEnabled) {
-            app.enableQE();
-            qeEnabled = true;
+            try {
+                app.enableQE();
+                qeEnabled = true;
+            } catch (_e) {}
         }
-        return qe;
+        return (typeof qe !== "undefined") ? qe : null;
+    }
+
+    function getActiveSequence() {
+        if (typeof app === "undefined" || !app.project) return null;
+        return app.project.activeSequence || null;
     }
 
     function applyMath(currentVal, op, val) {
@@ -28,19 +36,26 @@ $.arzExcalibur = (function () {
 
     function getSelectedClips(seq) {
         if (!seq) return [];
-        var sel = seq.getSelection();
-        return sel || [];
+        try {
+            var sel = seq.getSelection();
+            return sel || [];
+        } catch (_e) {
+            return [];
+        }
     }
 
     function setClipProperty(cmd) {
-        var seq = app.project.activeSequence;
-        if (!seq) return { ok: false, error: "No active sequence" };
+        var seq = getActiveSequence();
+        if (!seq) return { ok: false, error: "No active sequence. Open a sequence in Adobe Premiere first." };
         var clips = getSelectedClips(seq);
+        if (!clips.length) return { ok: false, error: "No clip selected in the active sequence." };
+
         var playhead = seq.getPlayerPosition();
         var updated = 0;
 
         for (var i = 0; i < clips.length; i++) {
             var clip = clips[i];
+            if (!clip || !clip.components) continue;
             for (var c = 0; c < clip.components.numItems; c++) {
                 var comp = clip.components[c];
                 if (comp.displayName === cmd.component || comp.matchName === cmd.component) {
@@ -76,21 +91,26 @@ $.arzExcalibur = (function () {
                 }
             }
         }
+        if (updated === 0) {
+            return { ok: false, error: "Property '" + cmd.param + "' not found on selected clip(s)." };
+        }
         return { ok: true, updated: updated };
     }
 
     function forEachSelectedQEClip(isVideo, fn) {
+        var domSeq = getActiveSequence();
+        if (!domSeq) return { count: 0, error: "No active sequence. Open a sequence in Adobe Premiere first." };
         var q = ensureQE();
+        if (!q || !q.project) return { count: 0, error: "Premiere QE interface unavailable." };
         var qeSeq = q.project.getActiveSequence();
-        if (!qeSeq) return 0;
-        var domSeq = app.project.activeSequence;
-        if (!domSeq) return 0;
+        if (!qeSeq) return { count: 0, error: "No active sequence. Open a sequence in Adobe Premiere first." };
 
         var domTracks = isVideo ? domSeq.videoTracks : domSeq.audioTracks;
         var count = 0;
         for (var t = 0; t < domTracks.numTracks; t++) {
             var dTrack = domTracks[t];
             var qTrack = isVideo ? qeSeq.getVideoTrackAt(t) : qeSeq.getAudioTrackAt(t);
+            if (!qTrack) continue;
             for (var k = 0; k < dTrack.clips.numItems; k++) {
                 var dClip = dTrack.clips[k];
                 if (dClip.isSelected()) {
@@ -105,41 +125,54 @@ $.arzExcalibur = (function () {
                 }
             }
         }
-        return count;
+        if (count === 0) {
+            return { count: 0, error: "No " + (isVideo ? "video" : "audio") + " clip selected in the active sequence." };
+        }
+        return { count: count, error: null };
     }
 
     function applyEffect(cmd) {
+        var seq = getActiveSequence();
+        if (!seq) return { ok: false, error: "No active sequence. Open a sequence in Adobe Premiere first." };
         var q = ensureQE();
-        var effectObj = cmd.is_video
+        if (!q || !q.project) return { ok: false, error: "Premiere QE interface unavailable." };
+        var isVideo = cmd.is_video !== false;
+        var effectObj = isVideo
             ? q.project.getVideoEffectByName(cmd.name)
             : q.project.getAudioEffectByName(cmd.name);
         if (!effectObj) return { ok: false, error: "Effect not found: " + cmd.name };
 
-        var applied = forEachSelectedQEClip(cmd.is_video, function (qClip) {
-            if (cmd.is_video) {
+        var res = forEachSelectedQEClip(isVideo, function (qClip) {
+            if (isVideo) {
                 qClip.addVideoEffect(effectObj);
             } else {
                 qClip.addAudioEffect(effectObj);
             }
         });
-        return { ok: true, applied: applied };
+        if (res.error) return { ok: false, error: res.error };
+        return { ok: true, applied: res.count };
     }
 
     function applyTransition(cmd) {
+        var seq = getActiveSequence();
+        if (!seq) return { ok: false, error: "No active sequence. Open a sequence in Adobe Premiere first." };
         var q = ensureQE();
-        var transObj = cmd.is_video
+        if (!q || !q.project) return { ok: false, error: "Premiere QE interface unavailable." };
+        var isVideo = cmd.is_video !== false;
+        var transObj = isVideo
             ? q.project.getVideoTransitionByName(cmd.name)
             : q.project.getAudioTransitionByName(cmd.name);
         if (!transObj) return { ok: false, error: "Transition not found: " + cmd.name };
 
-        var applied = forEachSelectedQEClip(cmd.is_video, function (qClip) {
-            if (cmd.is_video) {
+        var res = forEachSelectedQEClip(isVideo, function (qClip) {
+            if (isVideo) {
                 qClip.addVideoTransition(transObj);
             } else {
                 qClip.addAudioTransition(transObj);
             }
         });
-        return { ok: true, applied: applied };
+        if (res.error) return { ok: false, error: res.error };
+        return { ok: true, applied: res.count };
     }
 
     function qeListToArray(list) {
@@ -188,11 +221,14 @@ $.arzExcalibur = (function () {
     }
 
     function applyCompiledPreset(cmd) {
+        var seq = getActiveSequence();
+        if (!seq) return { ok: false, error: "No active sequence. Open a sequence in Adobe Premiere first." };
         var preset = cmd.preset;
         if (!preset || !preset.effects) return { ok: false, error: "Invalid preset" };
         var q = ensureQE();
+        if (!q || !q.project) return { ok: false, error: "Premiere QE interface unavailable." };
 
-        var applied = forEachSelectedQEClip(preset.is_video, function (qClip, dClip) {
+        var res = forEachSelectedQEClip(preset.is_video !== false, function (qClip, dClip) {
             for (var e = 0; e < preset.effects.length; e++) {
                 var fx = preset.effects[e];
                 var lookupName = fx.display_name || fx.match_name;
@@ -214,7 +250,6 @@ $.arzExcalibur = (function () {
                     if (fx.is_video) qClip.addVideoEffect(fxObj);
                     else qClip.addAudioEffect(fxObj);
                 } else {
-                    // Fallback: custom-bin direct shortcut might reference a Transition
                     var fallbackTr = fx.is_video
                         ? (q.project.getVideoTransitionByName(lookupName) || (fx.match_name ? q.project.getVideoTransitionByName(fx.match_name) : null))
                         : (q.project.getAudioTransitionByName(lookupName) || (fx.match_name ? q.project.getAudioTransitionByName(fx.match_name) : null));
@@ -225,34 +260,37 @@ $.arzExcalibur = (function () {
                     }
                 }
 
-                // Apply parameter values onto newly added component
-                for (var c = dClip.components.numItems - 1; c >= 0; c--) {
-                    var comp = dClip.components[c];
-                    if (comp.matchName === fx.match_name || (fx.display_name && comp.displayName === fx.display_name)) {
-                        for (var pi = 0; pi < fx.params.length; pi++) {
-                            var pRecipe = fx.params[pi];
-                            for (var dp = 0; dp < comp.properties.numItems; dp++) {
-                                if (comp.properties[dp].displayName === pRecipe.name) {
-                                    try {
-                                        comp.properties[dp].setValue(pRecipe.current_value, true);
-                                    } catch (_e) {}
-                                    break;
+                if (fx.params && fx.params.length) {
+                    for (var c = dClip.components.numItems - 1; c >= 0; c--) {
+                        var comp = dClip.components[c];
+                        if (comp.matchName === fx.match_name || (fx.display_name && comp.displayName === fx.display_name)) {
+                            for (var pi = 0; pi < fx.params.length; pi++) {
+                                var pRecipe = fx.params[pi];
+                                for (var dp = 0; dp < comp.properties.numItems; dp++) {
+                                    if (comp.properties[dp].displayName === pRecipe.name) {
+                                        try {
+                                            comp.properties[dp].setValue(pRecipe.current_value, true);
+                                        } catch (_e) {}
+                                        break;
+                                    }
                                 }
                             }
+                            break;
                         }
-                        break;
                     }
                 }
             }
         });
-        return { ok: true, applied: applied };
+        if (res.error) return { ok: false, error: res.error };
+        return { ok: true, applied: res.count };
     }
 
     function trimToPlayhead(cmd) {
-        var seq = app.project.activeSequence;
-        if (!seq) return { ok: false, error: "No active sequence" };
+        var seq = getActiveSequence();
+        if (!seq) return { ok: false, error: "No active sequence. Open a sequence in Adobe Premiere first." };
         var playhead = seq.getPlayerPosition();
         var clips = getSelectedClips(seq);
+        if (!clips.length) return { ok: false, error: "No clip selected in the active sequence." };
         var updated = 0;
 
         for (var i = 0; i < clips.length; i++) {
@@ -270,14 +308,18 @@ $.arzExcalibur = (function () {
                 updated++;
             }
         }
+        if (updated === 0) {
+            return { ok: false, error: "Playhead must be positioned inside the selected clip(s) to trim." };
+        }
         return { ok: true, updated: updated };
     }
 
     function moveClipToPlayhead(cmd) {
-        var seq = app.project.activeSequence;
-        if (!seq) return { ok: false, error: "No active sequence" };
+        var seq = getActiveSequence();
+        if (!seq) return { ok: false, error: "No active sequence. Open a sequence in Adobe Premiere first." };
         var playhead = seq.getPlayerPosition();
         var clips = getSelectedClips(seq);
+        if (!clips.length) return { ok: false, error: "No clip selected in the active sequence." };
         for (var i = 0; i < clips.length; i++) {
             var dur = clips[i].duration.seconds;
             if (cmd.align_start) {
@@ -290,26 +332,34 @@ $.arzExcalibur = (function () {
     }
 
     function nestClips(cmd) {
-        var seq = app.project.activeSequence;
-        if (!seq) return { ok: false, error: "No active sequence" };
+        var seq = getActiveSequence();
+        if (!seq) return { ok: false, error: "No active sequence. Open a sequence in Adobe Premiere first." };
+        var clips = getSelectedClips(seq);
+        if (!clips.length) return { ok: false, error: "No clip selected in the active sequence." };
         var subSeq = seq.createSubsequence(true);
         if (subSeq && cmd.sequence_name) {
             subSeq.name = cmd.sequence_name;
         }
-        return { ok: true };
+        return { ok: true, nested: clips.length };
     }
 
     function addMarker(cmd) {
-        var seq = app.project.activeSequence;
-        if (!seq) return { ok: false, error: "No active sequence" };
+        var seq = getActiveSequence();
+        if (!seq) return { ok: false, error: "No active sequence. Open a sequence in Adobe Premiere first." };
         var playhead = seq.getPlayerPosition();
         if (cmd.on_clip) {
             var clips = getSelectedClips(seq);
+            if (!clips.length) return { ok: false, error: "No clip selected in the active sequence." };
+            var added = 0;
             for (var i = 0; i < clips.length; i++) {
-                var m = clips[i].projectItem.getMarkers().createMarker(clips[i].inPoint.seconds);
-                m.name = cmd.name || "ARZ Marker";
-                m.setColorByIndex(cmd.color_index || 0);
+                if (clips[i].projectItem && clips[i].projectItem.getMarkers) {
+                    var m = clips[i].projectItem.getMarkers().createMarker(clips[i].inPoint.seconds);
+                    m.name = cmd.name || "ARZ Marker";
+                    m.setColorByIndex(cmd.color_index || 0);
+                    added++;
+                }
             }
+            return { ok: added > 0, added: added, error: added > 0 ? null : "Selected clip does not support markers." };
         } else {
             var sm = seq.markers.createMarker(playhead.seconds);
             sm.name = cmd.name || "ARZ Marker";
@@ -319,8 +369,8 @@ $.arzExcalibur = (function () {
     }
 
     function movePlayhead(cmd) {
-        var seq = app.project.activeSequence;
-        if (!seq) return { ok: false, error: "No active sequence" };
+        var seq = getActiveSequence();
+        if (!seq) return { ok: false, error: "No active sequence. Open a sequence in Adobe Premiere first." };
         var cur = seq.getPlayerPosition();
         var frameTicks = Number(seq.timebase);
         var nextTicks = Math.max(0, Number(cur.ticks) + Number(cmd.delta_frames) * frameTicks);
@@ -329,10 +379,11 @@ $.arzExcalibur = (function () {
     }
 
     function selectClipsRelative(cmd) {
-        var seq = app.project.activeSequence;
-        if (!seq) return { ok: false, error: "No active sequence" };
+        var seq = getActiveSequence();
+        if (!seq) return { ok: false, error: "No active sequence. Open a sequence in Adobe Premiere first." };
         var playheadTicks = Number(seq.getPlayerPosition().ticks);
         var groups = [seq.videoTracks, seq.audioTracks];
+        var selected = 0;
         for (var g = 0; g < groups.length; g++) {
             for (var t = 0; t < groups[g].numTracks; t++) {
                 var trk = groups[g][t];
@@ -342,15 +393,16 @@ $.arzExcalibur = (function () {
                         ? Number(clip.start.ticks) >= playheadTicks
                         : Number(clip.end.ticks) <= playheadTicks;
                     clip.setSelected(hit, true);
+                    if (hit) selected++;
                 }
             }
         }
-        return { ok: true };
+        return { ok: true, selected: selected };
     }
 
     function setTracksState(cmd) {
-        var seq = app.project.activeSequence;
-        if (!seq) return { ok: false, error: "No active sequence" };
+        var seq = getActiveSequence();
+        if (!seq) return { ok: false, error: "No active sequence. Open a sequence in Adobe Premiere first." };
         var tracks = cmd.track_kind === "audio" ? seq.audioTracks : seq.videoTracks;
         for (var t = 0; t < tracks.numTracks; t++) {
             if (cmd.field === "mute") {
@@ -358,13 +410,14 @@ $.arzExcalibur = (function () {
                 tracks[t].setMute(nextMute);
             }
         }
-        return { ok: true };
+        return { ok: true, tracks: tracks.numTracks };
     }
 
     function capturePreviewFrame(cmd) {
-        var domSeq = app.project.activeSequence;
-        if (!domSeq) return { ok: false, error: "No active sequence" };
+        var domSeq = getActiveSequence();
+        if (!domSeq) return { ok: false, error: "No active sequence. Open a sequence in Adobe Premiere first." };
         var q = ensureQE();
+        if (!q || !q.project) return { ok: false, error: "Premiere QE interface unavailable." };
         var qeSeq = q.project.getActiveSequence();
         if (!qeSeq || !qeSeq.exportFramePNG) return { ok: false, error: "QE exportFramePNG unavailable" };
         var ticks = domSeq.getPlayerPosition().ticks;

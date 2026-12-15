@@ -1,12 +1,34 @@
-// Auto-spawns bin/ARZ-Excalibur.exe strictly when Adobe Premiere opens,
-// and shuts it down cleanly the moment Adobe Premiere closes.
+// Cross-platform Adobe Premiere CEP Bridge:
+// - Windows (win32): Auto-spawns bin/ARZ-Excalibur.exe while Adobe Premiere is open and syncs loopback bridge.
+// - macOS (darwin / non-Windows): Never spawns .exe or polls 127.0.0.1:49872; caches host inventory once to user config dir.
 (function () {
+    var isWindows = (typeof process !== "undefined" && process.platform === "win32");
     var BRIDGE_URL = "http://127.0.0.1:49872";
     var cep = window.__adobe_cep__;
-    var hostEnv = cep ? JSON.parse(cep.getHostEnvironment()) : { appVersion: "unknown" };
+    var hostEnv = { appVersion: "unknown" };
+    try {
+        if (cep && typeof cep.getHostEnvironment === "function") {
+            hostEnv = JSON.parse(cep.getHostEnvironment());
+        }
+    } catch (_e) {}
     var childProc = null;
 
+    function getMacConfigDir() {
+        try {
+            if (typeof require !== "function") return null;
+            var os = require("os");
+            var path = require("path");
+            var fs = require("fs");
+            var dir = path.join(os.homedir(), "Library", "Application Support", "ARZ-Excalibur");
+            fs.mkdirSync(dir, { recursive: true });
+            return dir;
+        } catch (_e) {
+            return null;
+        }
+    }
+
     function launchRustEngineIfNeeded() {
+        if (!isWindows) return;
         try {
             if (typeof require !== "function") return;
             var path = require("path");
@@ -25,14 +47,16 @@
         } catch (_e) {}
     }
 
-    window.addEventListener("beforeunload", function () {
-        try {
-            fetch(BRIDGE_URL + "/shutdown", { method: "POST", keepalive: true });
-        } catch (_e) {}
-        if (childProc) {
-            try { childProc.kill(); } catch (_e) {}
-        }
-    });
+    if (isWindows) {
+        window.addEventListener("beforeunload", function () {
+            try {
+                fetch(BRIDGE_URL + "/shutdown", { method: "POST", keepalive: true });
+            } catch (_e) {}
+            if (childProc) {
+                try { childProc.kill(); } catch (_e) {}
+            }
+        });
+    }
 
     function evalInPremiere(cmdObj) {
         return new Promise(function (resolve) {
@@ -47,6 +71,26 @@
         });
     }
 
+    // macOS / non-Windows path: sync host inventory once to ~/Library/Application Support/ARZ-Excalibur/host_inventory.json
+    if (!isWindows) {
+        async function syncMacHostInventoryOnce() {
+            try {
+                var invJson = await evalInPremiere({ action: "get_host_inventory" });
+                if (invJson && invJson.indexOf('"ok":true') !== -1 && typeof require === "function") {
+                    var dir = getMacConfigDir();
+                    if (dir) {
+                        var path = require("path");
+                        var fs = require("fs");
+                        fs.writeFileSync(path.join(dir, "host_inventory.json"), invJson, "utf8");
+                    }
+                }
+            } catch (_e) {}
+        }
+        setTimeout(syncMacHostInventoryOnce, 400);
+        return;
+    }
+
+    // Windows path: maintain full Rust engine loopback bridge
     var failedPings = 0;
     var syncedInventory = false;
 

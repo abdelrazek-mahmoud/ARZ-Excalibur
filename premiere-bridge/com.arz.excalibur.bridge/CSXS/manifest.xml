@@ -3,6 +3,7 @@
     <ExtensionList>
         <Extension Id="com.arz.excalibur.bridge" Version="1.0.0"/>
         <Extension Id="com.arz.excalibur.settings" Version="1.0.0"/>
+        <Extension Id="com.arz.excalibur.commandbar" Version="1.0.0"/>
     </ExtensionList>
     <ExecutionEnvironment>
         <HostList>
@@ -16,7 +17,7 @@
         </RequiredRuntimeList>
     </ExecutionEnvironment>
     <DispatchInfoList>
-        <!-- Auto-starts when Adobe Premiere opens; spawns & manages bin/ARZ-Excalibur.exe -->
+        <!-- Auto-starts when Adobe Premiere opens; spawns & manages bin/ARZ-Excalibur.exe on Windows, caches host inventory on macOS -->
         <Extension Id="com.arz.excalibur.bridge">
             <DispatchInfo>
                 <Resources>
@@ -54,6 +55,7 @@
             <DispatchInfo>
                 <Resources>
                     <MainPath>./client/settings.html</MainPath>
+                    <ScriptPath>./host/arz_premiere.jsx</ScriptPath>
                     <CEFCommandLine>
                         <Parameter>--enable-nodejs</Parameter>
                         <Parameter>--mixed-context</Parameter>
@@ -75,6 +77,44 @@
                         <MinSize>
                             <Height>360</Height>
                             <Width>400</Width>
+                        </MinSize>
+                    </Geometry>
+                    <Icons>
+                        <Icon Type="Normal">./client/icon.png</Icon>
+                        <Icon Type="RollOver">./client/icon.png</Icon>
+                        <Icon Type="DarkNormal">./client/icon.png</Icon>
+                        <Icon Type="DarkRollOver">./client/icon.png</Icon>
+                    </Icons>
+                </UI>
+            </DispatchInfo>
+        </Extension>
+
+        <!-- Cross-platform Floating Spotlight Command Bar ModalDialog (opened via requestOpenExtension, no duplicate menu item) -->
+        <Extension Id="com.arz.excalibur.commandbar">
+            <DispatchInfo>
+                <Resources>
+                    <MainPath>./client/commandbar.html</MainPath>
+                    <ScriptPath>./host/arz_premiere.jsx</ScriptPath>
+                    <CEFCommandLine>
+                        <Parameter>--enable-nodejs</Parameter>
+                        <Parameter>--mixed-context</Parameter>
+                        <Parameter>--allow-file-access</Parameter>
+                        <Parameter>--allow-file-access-from-files</Parameter>
+                    </CEFCommandLine>
+                </Resources>
+                <Lifecycle>
+                    <AutoVisible>true</AutoVisible>
+                </Lifecycle>
+                <UI>
+                    <Type>ModalDialog</Type>
+                    <Geometry>
+                        <Size>
+                            <Height>560</Height>
+                            <Width>640</Width>
+                        </Size>
+                        <MinSize>
+                            <Height>420</Height>
+                            <Width>520</Width>
                         </MinSize>
                     </Geometry>
                     <Icons>
