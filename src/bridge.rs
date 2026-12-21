@@ -1,5 +1,5 @@
 //! Multi-threaded Loopback-only (`127.0.0.1:49872`) JSON Bridge between `ARZ-Excalibur.exe` and
-//! Adobe Premiere's invisible `bridge.html` + dockable 2-Tab `settings.html` panel UI.
+//! Adobe Premiere's invisible `bridge.html` + dockable 2-Tab `panel_v101.html` panel UI.
 
 use crate::catalog::{save_cached_host_inventory, PremiereHostInventory};
 use crate::macro_engine::UserMacro;

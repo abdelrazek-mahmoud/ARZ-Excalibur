@@ -62,7 +62,7 @@
     .brand {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 11px;
     }
     .brand-icon {
       width: 42px;
@@ -73,6 +73,20 @@
     .brand-logo {
       height: 36px;
       opacity: 0.96;
+    }
+    .version-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.35px;
+      color: var(--accent-hi);
+      background: rgba(245, 128, 34, 0.14);
+      border: 1.5px solid var(--accent);
+      box-shadow: 0 0 12px rgba(245, 128, 34, 0.26);
+      line-height: 1.2;
     }
 
     .tabs {
@@ -346,7 +360,10 @@
     #inlineSpotlightOverlay {
       display: none;
       position: fixed;
-      inset: 0;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
       background: rgba(12, 12, 15, 0.78);
       backdrop-filter: blur(10px);
       z-index: 999;
@@ -356,7 +373,8 @@
     }
     #inlineSpotlightOverlay.open { display: flex; }
     .spotlight-modal {
-      width: min(620px, 100%);
+      width: 100%;
+      max-width: 620px;
       max-height: 85vh;
       background: rgba(30, 30, 34, 0.96);
       border: 1px solid var(--accent);
@@ -405,6 +423,7 @@
       <div class="brand">
         <img class="brand-icon" src="./icon.png" alt="Icon" />
         <img class="brand-logo" src="./logo.png" alt="ARZ Excalibur" />
+        <span id="versionPill" class="version-pill">v1.0.1</span>
       </div>
       <div class="header-actions">
         <button id="launchOverlayHeaderBtn" class="btn btn-orange">Open Command Bar (Alt+Space)</button>
@@ -493,7 +512,7 @@
     </div>
 
     <div class="footer">
-      <div id="statusMsg">Loading ARZ Excalibur catalog...</div>
+      <div id="statusMsg">Loading ARZ Excalibur v1.0.1 catalog...</div>
       <div style="display:flex; gap:8px;">
         <button id="saveAllBtn" class="btn btn-orange">Save Settings</button>
       </div>
@@ -513,118 +532,129 @@
     </div>
   </div>
 
-  <script src="./arz_cep_engine.js"></script>
+  <script src="./arz_cep_engine_v101.js"></script>
   <script>
-    const Engine = window.ArzCepEngine;
-    const BRIDGE = Engine.BRIDGE_URL;
-    let appState = {
+    var Engine = window.ArzCepEngine;
+    var BRIDGE = Engine.BRIDGE_URL;
+    var appState = {
       settings: Engine.getDefaultSettings(),
       catalog: [],
       macros: []
     };
-    let activeRecInput = null;
-    let draftSteps = [];
+    var activeRecInput = null;
+    var draftSteps = [];
 
-    document.querySelectorAll(".tab-btn").forEach(btn => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
-        document.querySelectorAll(".tab-pane").forEach(p => p.classList.remove("active"));
+    Array.prototype.slice.call(document.querySelectorAll(".tab-btn")).forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        Array.prototype.slice.call(document.querySelectorAll(".tab-btn")).forEach(function (b) { b.classList.remove("active"); });
+        Array.prototype.slice.call(document.querySelectorAll(".tab-pane")).forEach(function (p) { p.classList.remove("active"); });
         btn.classList.add("active");
-        document.getElementById(btn.dataset.tab).classList.add("active");
+        var pane = document.getElementById(btn.dataset.tab);
+        if (pane) pane.classList.add("active");
       });
     });
 
-    function setStatus(msg, ok = true) {
-      const el = document.getElementById("statusMsg");
-      el.style.color = ok ? "#FF9638" : "#ff6b6b";
+    function setStatus(msg, ok) {
+      var isOk = ok !== false;
+      var el = document.getElementById("statusMsg");
+      el.style.color = isOk ? "#FF9638" : "#ff6b6b";
       el.textContent = msg;
     }
 
     async function runCatalogItem(item) {
-      setStatus("Running: " + item.name + "...");
-      const res = await Engine.executeCatalogItem(item, "", appState.macros);
-      if (res && res.ok) {
-        if (typeof res.completed === "number") {
-          setStatus("Executed macro '" + item.name + "' (" + res.completed + "/" + res.total + " steps)");
+      try {
+        setStatus("Running: " + item.name + "...");
+        var res = await Engine.executeCatalogItem(item, "", appState.macros);
+        if (res && res.ok) {
+          if (typeof res.completed === "number") {
+            setStatus("Executed macro '" + item.name + "' (" + res.completed + "/" + res.total + " steps)");
+          } else {
+            setStatus("Applied: " + item.name);
+          }
         } else {
-          setStatus("Applied: " + item.name);
+          setStatus((res && res.error) ? (item.name + ": " + res.error) : ("Could not run " + item.name), false);
         }
-      } else {
-        setStatus((res && res.error) ? (item.name + ": " + res.error) : ("Could not run " + item.name), false);
+      } catch (err) {
+        setStatus(item.name + ": " + String(err), false);
       }
     }
 
     function renderCatalog() {
-      const q = document.getElementById("cmdSearch").value.trim().toLowerCase();
-      const listEl = document.getElementById("cmdList");
+      var q = document.getElementById("cmdSearch").value.trim().toLowerCase();
+      var listEl = document.getElementById("cmdList");
       listEl.innerHTML = "";
-      const hiddenSet = new Set(appState.settings.hidden_ids || []);
-      const scMap = appState.settings.command_shortcuts || {};
-      const matched = appState.catalog.filter(item => {
+      var hiddenSet = new Set(appState.settings.hidden_ids || []);
+      var scMap = appState.settings.command_shortcuts || {};
+      var matched = appState.catalog.filter(function (item) {
         if (!q) return true;
-        const hay = ((item.folder_path || "") + " " + item.name + " " + (item.category || "")).toLowerCase();
-        return q.split(/\s+/).every(tok => hay.includes(tok));
+        var hay = ((item.folder_path || "") + " " + item.name + " " + (item.category || "")).toLowerCase();
+        var toks = q.split(/\s+/);
+        for (var i = 0; i < toks.length; i++) {
+          if (hay.indexOf(toks[i]) === -1) return false;
+        }
+        return true;
       });
-      const MAX_VISIBLE = 200;
-      const frag = document.createDocumentFragment();
+      var MAX_VISIBLE = 200;
+      var frag = document.createDocumentFragment();
 
-      matched.slice(0, MAX_VISIBLE).forEach(item => {
-        const row = document.createElement("div");
+      matched.slice(0, MAX_VISIBLE).forEach(function (item) {
+        var row = document.createElement("div");
         row.className = "cmd-row";
+        row.dataset.id = item.id;
 
-        const chk = document.createElement("input");
+        var chk = document.createElement("input");
         chk.type = "checkbox";
         chk.checked = !hiddenSet.has(item.id);
-        chk.addEventListener("change", () => {
+        chk.addEventListener("change", function () {
           if (chk.checked) hiddenSet.delete(item.id);
           else hiddenSet.add(item.id);
           appState.settings.hidden_ids = Array.from(hiddenSet);
           pushSettings();
         });
 
-        const title = document.createElement("div");
-        const isMacro = item.id.startsWith("macro.");
+        var title = document.createElement("div");
+        var isMacro = item.id && item.id.indexOf("macro.") === 0;
         if (item.folder_path) {
-          const tag = document.createElement("span");
+          var tag = document.createElement("span");
           tag.className = "folder-tag";
           tag.textContent = item.folder_path;
           title.appendChild(tag);
         } else if (isMacro) {
-          const tag = document.createElement("span");
-          tag.className = "folder-tag";
-          tag.textContent = "Macro";
-          title.appendChild(tag);
+          var mtag = document.createElement("span");
+          mtag.className = "folder-tag";
+          mtag.textContent = "Macro";
+          title.appendChild(mtag);
         }
-        const nameSpan = document.createElement("span");
+        var nameSpan = document.createElement("span");
         nameSpan.textContent = item.name + (isMacro ? "  [User Macro]" : "");
         title.appendChild(nameSpan);
 
-        const runBtn = document.createElement("button");
+        var runBtn = document.createElement("button");
         runBtn.className = "btn-run";
         runBtn.textContent = "▶ Run";
-        runBtn.title = "Apply directly to selected timeline clip(s)";
-        runBtn.addEventListener("click", () => runCatalogItem(item));
+        runBtn.title = "Apply directly to timeline clip(s)";
+        runBtn.addEventListener("click", function () { runCatalogItem(item); });
 
-        const scBox = document.createElement("input");
+        var scBox = document.createElement("input");
         scBox.type = "text";
         scBox.readOnly = true;
         scBox.className = "sc-input";
         scBox.value = scMap[item.id] || "Click to bind";
-        scBox.addEventListener("click", () => {
+        scBox.addEventListener("click", function () {
           if (activeRecInput) activeRecInput.el.classList.remove("rec");
           scBox.classList.add("rec");
           scBox.value = "Press keys...";
           activeRecInput = { kind: "cmd", id: item.id, el: scBox };
         });
 
-        const clr = document.createElement("button");
+        var clr = document.createElement("button");
         clr.className = "clear-sc";
         clr.textContent = isMacro ? "🗑" : "×";
         clr.title = isMacro ? "Delete Macro" : "Clear Shortcut";
-        clr.addEventListener("click", async () => {
+        clr.addEventListener("click", async function () {
           if (isMacro) {
-            appState.macros = appState.macros.filter(m => m.id !== item.id);
-            appState.catalog = appState.catalog.filter(c => c.id !== item.id);
+            appState.macros = appState.macros.filter(function (m) { return m.id !== item.id; });
+            appState.catalog = appState.catalog.filter(function (c) { return c.id !== item.id; });
             await Engine.saveMacros(appState.macros);
             renderCatalog();
             setStatus("Macro deleted: " + item.name);
@@ -635,66 +665,75 @@
           }
         });
 
-        row.append(chk, title, runBtn, scBox, clr);
+        row.appendChild(chk);
+        row.appendChild(title);
+        row.appendChild(runBtn);
+        row.appendChild(scBox);
+        row.appendChild(clr);
         frag.appendChild(row);
       });
 
       if (matched.length > MAX_VISIBLE) {
-        const more = document.createElement("div");
+        var more = document.createElement("div");
         more.style.cssText = "padding:10px 14px; color:var(--muted); font-size:12px; text-align:center;";
-        more.textContent = `Showing ${MAX_VISIBLE} of ${matched.length} items — type in Search above to filter all ${appState.catalog.length} commands, effects & macros instantly.`;
+        more.textContent = "Showing " + MAX_VISIBLE + " of " + matched.length + " items — type in Search above to filter all " + appState.catalog.length + " commands, effects & macros instantly.";
         frag.appendChild(more);
       }
       listEl.appendChild(frag);
     }
 
     async function pushSettings() {
-      appState.settings.grid_mode = document.getElementById("gridModeToggle").checked;
-      const res = await Engine.saveSettings(appState.settings);
-      appState.settings = res.settings;
-      setStatus("Settings saved • Active shortcut: " + appState.settings.toggle_shortcut);
+      try {
+        appState.settings.grid_mode = document.getElementById("gridModeToggle").checked;
+        var res = await Engine.saveSettings(appState.settings);
+        appState.settings = res.settings;
+        setStatus("Settings saved • Active shortcut: " + appState.settings.toggle_shortcut);
+      } catch (err) {
+        setStatus("Settings save warning: " + String(err), false);
+      }
     }
 
     function ensureWindowsEngineStarted() {
-      if (!Engine.isWindows) return;
+      if (!Engine.detectIsWindows()) return;
       try {
-        if (window.__adobe_cep__) {
+        if (window.__adobe_cep__ && typeof window.__adobe_cep__.requestOpenExtension === "function") {
           window.__adobe_cep__.requestOpenExtension("com.arz.excalibur.bridge", "");
         }
-        if (typeof require === "function") {
-          const path = require("path");
-          const cp = require("child_process");
-          const htmlFile = decodeURIComponent(window.location.pathname).replace(/^\/([A-Za-z]:)/, "$1");
-          const binDir = path.resolve(path.dirname(htmlFile), "..", "bin");
-          const exePath = path.join(binDir, "ARZ-Excalibur.exe");
-          const p = cp.spawn(exePath, ["--managed-by-premiere"], { cwd: binDir, windowsHide: true, stdio: "ignore" });
-          p.unref();
+        var req = Engine.getNodeRequire();
+        if (typeof req === "function") {
+          var path = req("path");
+          var cp = req("child_process");
+          var htmlFile = decodeURIComponent(window.location.pathname).replace(/^\/([A-Za-z]:)/, "$1");
+          var binDir = path.resolve(path.dirname(htmlFile), "..", "bin");
+          var exePath = path.join(binDir, "ARZ-Excalibur.exe");
+          var p = cp.spawn(exePath, ["--managed-by-premiere"], { cwd: binDir, windowsHide: true, stdio: "ignore" });
+          if (p && typeof p.unref === "function") p.unref();
         }
       } catch (_e) {}
     }
 
     function formatKeyEventCombo(e) {
-      const parts = [];
+      var parts = [];
       if (e.ctrlKey) parts.push("Ctrl");
       if (e.altKey) parts.push("Alt");
       if (e.shiftKey) parts.push("Shift");
-      const k = e.code === "Space" ? "Space" : (e.key.length === 1 ? e.key.toUpperCase() : e.key);
+      var k = e.code === "Space" ? "Space" : (e.key && e.key.length === 1 ? e.key.toUpperCase() : e.key);
       parts.push(k);
       return parts.join("+");
     }
 
-    document.getElementById("mainShortcutBox").addEventListener("click", (e) => {
+    document.getElementById("mainShortcutBox").addEventListener("click", function (e) {
       if (activeRecInput) activeRecInput.el.classList.remove("rec");
       e.target.classList.add("rec");
       e.target.value = "Press keys...";
       activeRecInput = { kind: "main", el: e.target };
     });
 
-    window.addEventListener("keydown", (e) => {
+    window.addEventListener("keydown", function (e) {
       if (activeRecInput) {
         e.preventDefault();
         e.stopPropagation();
-        if (["Control", "Alt", "Shift", "Meta"].includes(e.key)) return;
+        if (["Control", "Alt", "Shift", "Meta"].indexOf(e.key) !== -1) return;
         if (e.key === "Escape") {
           activeRecInput.el.classList.remove("rec");
           activeRecInput = null;
@@ -702,7 +741,7 @@
           document.getElementById("mainShortcutBox").value = appState.settings.toggle_shortcut;
           return;
         }
-        const combo = formatKeyEventCombo(e);
+        var combo = formatKeyEventCombo(e);
         activeRecInput.el.classList.remove("rec");
         activeRecInput.el.value = combo;
         if (activeRecInput.kind === "main") {
@@ -722,21 +761,23 @@
         return;
       }
 
-      if (["Control", "Alt", "Shift", "Meta"].includes(e.key)) return;
-      const tag = (document.activeElement && document.activeElement.tagName || "").toLowerCase();
+      if (["Control", "Alt", "Shift", "Meta"].indexOf(e.key) !== -1) return;
+      var tag = (document.activeElement && document.activeElement.tagName || "").toLowerCase();
       if (tag === "input" || tag === "textarea" || tag === "select") {
         if (!e.altKey && !e.ctrlKey) return;
       }
-      const combo = formatKeyEventCombo(e).toLowerCase();
-      if (combo === (appState.settings.toggle_shortcut || "Alt+Space").toLowerCase()) {
+      var pressedCombo = formatKeyEventCombo(e).toLowerCase();
+      if (pressedCombo === (appState.settings.toggle_shortcut || "Alt+Space").toLowerCase()) {
         e.preventDefault();
         openCommandBar();
         return;
       }
-      const scMap = appState.settings.command_shortcuts || {};
-      for (const cmdId of Object.keys(scMap)) {
-        if ((scMap[cmdId] || "").toLowerCase() === combo) {
-          const target = appState.catalog.find(c => c.id === cmdId);
+      var scMap = appState.settings.command_shortcuts || {};
+      var keys = Object.keys(scMap);
+      for (var ki = 0; ki < keys.length; ki++) {
+        var cmdId = keys[ki];
+        if ((scMap[cmdId] || "").toLowerCase() === pressedCombo) {
+          var target = appState.catalog.find(function (c) { return c.id === cmdId; });
           if (target) {
             e.preventDefault();
             runCatalogItem(target);
@@ -750,8 +791,8 @@
     document.getElementById("gridModeToggle").addEventListener("change", pushSettings);
     document.getElementById("saveAllBtn").addEventListener("click", pushSettings);
 
-    document.getElementById("toggleMacroBtn").addEventListener("click", () => {
-      const d = document.getElementById("macroDrawer");
+    document.getElementById("toggleMacroBtn").addEventListener("click", function () {
+      var d = document.getElementById("macroDrawer");
       d.style.display = d.style.display === "block" ? "none" : "block";
       if (d.style.display === "block") {
         document.getElementById("macroName").focus();
@@ -775,76 +816,81 @@
     }
 
     function renderDraftSteps() {
-      const box = document.getElementById("macroStepsList");
-      const countEl = document.getElementById("macroStepCount");
+      var box = document.getElementById("macroStepsList");
+      var countEl = document.getElementById("macroStepCount");
       box.innerHTML = "";
       countEl.textContent = draftSteps.length === 0
         ? "0 steps added — click + Step to chain actions"
         : draftSteps.length + (draftSteps.length === 1 ? " step added" : " steps added");
-      draftSteps.forEach((s, i) => {
-        const chip = document.createElement("span");
+      draftSteps.forEach(function (s, i) {
+        var chip = document.createElement("span");
         chip.className = "step-chip";
-        const txt = document.createElement("span");
+        var txt = document.createElement("span");
         txt.textContent = (i + 1) + ". " + s.label;
-        const rm = document.createElement("button");
+        var rm = document.createElement("button");
         rm.textContent = "×";
         rm.title = "Remove step";
-        rm.addEventListener("click", () => {
+        rm.addEventListener("click", function () {
           draftSteps.splice(i, 1);
           renderDraftSteps();
         });
-        chip.append(txt, rm);
+        chip.appendChild(txt);
+        chip.appendChild(rm);
         box.appendChild(chip);
       });
     }
 
-    document.getElementById("addStepBtn").addEventListener("click", () => {
-      const payload = buildStepPayload(document.getElementById("stepSelect").value);
+    document.getElementById("addStepBtn").addEventListener("click", function () {
+      var payload = buildStepPayload(document.getElementById("stepSelect").value);
       draftSteps.push(payload);
       renderDraftSteps();
       setStatus("Added step " + draftSteps.length + ": " + payload.label);
     });
 
-    document.getElementById("saveMacroBtn").addEventListener("click", async () => {
-      const name = document.getElementById("macroName").value.trim();
-      if (!name) {
-        setStatus("Enter a macro name first", false);
-        return;
+    document.getElementById("saveMacroBtn").addEventListener("click", async function () {
+      try {
+        var name = document.getElementById("macroName").value.trim();
+        if (!name) {
+          setStatus("Enter a macro name first", false);
+          return;
+        }
+        if (!draftSteps.length) {
+          draftSteps.push(buildStepPayload(document.getElementById("stepSelect").value));
+        }
+        var stepCount = draftSteps.length;
+        var id = "macro." + Date.now();
+        var newMacro = {
+          id: id,
+          name: name,
+          shortcut_vk: null,
+          ctrl: false,
+          alt: false,
+          shift: false,
+          steps: draftSteps.map(function (d) { return d.step; })
+        };
+        appState.macros.push(newMacro);
+        appState.catalog.unshift({ id: id, name: name, category: "UserMacro", has_submenu: false, enabled: true, _macro: newMacro });
+        await Engine.saveMacros(appState.macros);
+        draftSteps = [];
+        document.getElementById("macroName").value = "";
+        renderDraftSteps();
+        document.getElementById("macroDrawer").style.display = "none";
+        renderCatalog();
+        setStatus("Saved User Macro: " + name + " (" + stepCount + " " + (stepCount === 1 ? "step" : "steps") + ")");
+      } catch (err) {
+        setStatus("Could not save macro: " + String(err), false);
       }
-      if (!draftSteps.length) {
-        draftSteps.push(buildStepPayload(document.getElementById("stepSelect").value));
-      }
-      const stepCount = draftSteps.length;
-      const id = "macro." + Date.now();
-      const newMacro = {
-        id,
-        name,
-        shortcut_vk: null,
-        ctrl: false,
-        alt: false,
-        shift: false,
-        steps: draftSteps.map(d => d.step)
-      };
-      appState.macros.push(newMacro);
-      appState.catalog.unshift({ id, name, category: "UserMacro", has_submenu: false, enabled: true, _macro: newMacro });
-      await Engine.saveMacros(appState.macros);
-      draftSteps = [];
-      document.getElementById("macroName").value = "";
-      renderDraftSteps();
-      document.getElementById("macroDrawer").style.display = "none";
-      renderCatalog();
-      setStatus(`Saved User Macro: ${name} (${stepCount} ${stepCount === 1 ? "step" : "steps"})`);
     });
 
     function updateLaunchButtonLabel(sc) {
-      const btn = document.getElementById("launchOverlayHeaderBtn");
+      var btn = document.getElementById("launchOverlayHeaderBtn");
       if (btn) btn.textContent = "Open Command Bar (" + (sc || "Alt+Space") + ")";
     }
 
     function openInlineSpotlight() {
-      const ov = document.getElementById("inlineSpotlightOverlay");
+      var ov = document.getElementById("inlineSpotlightOverlay");
       ov.classList.add("open");
-      const inp = document.getElementById("spotlightInput");
+      var inp = document.getElementById("spotlightInput");
       inp.value = "";
       renderSpotlightResults();
       inp.focus();
@@ -855,18 +901,18 @@
     }
 
     function renderSpotlightResults() {
-      const q = document.getElementById("spotlightInput").value.trim().toLowerCase();
-      const resBox = document.getElementById("spotlightResults");
+      var q = document.getElementById("spotlightInput").value.trim().toLowerCase();
+      var resBox = document.getElementById("spotlightResults");
       resBox.innerHTML = "";
-      const matched = appState.catalog.filter(item => {
+      var matched = appState.catalog.filter(function (item) {
         if (!q) return true;
-        return ((item.name || "") + " " + (item.category || "")).toLowerCase().includes(q);
+        return ((item.name || "") + " " + (item.category || "")).toLowerCase().indexOf(q) !== -1;
       }).slice(0, 18);
-      matched.forEach((item, idx) => {
-        const card = document.createElement("div");
+      matched.forEach(function (item, idx) {
+        var card = document.createElement("div");
         card.className = "spotlight-card" + (idx === 0 ? " sel" : "");
         card.textContent = item.name;
-        card.addEventListener("click", () => {
+        card.addEventListener("click", function () {
           closeInlineSpotlight();
           runCatalogItem(item);
         });
@@ -876,9 +922,9 @@
 
     document.getElementById("closeSpotlightBtn").addEventListener("click", closeInlineSpotlight);
     document.getElementById("spotlightInput").addEventListener("input", renderSpotlightResults);
-    document.getElementById("spotlightInput").addEventListener("keydown", (e) => {
+    document.getElementById("spotlightInput").addEventListener("keydown", function (e) {
       if (e.key === "Enter") {
-        const first = document.querySelector("#spotlightResults .spotlight-card");
+        var first = document.querySelector("#spotlightResults .spotlight-card");
         if (first) first.click();
       } else if (e.key === "Escape") {
         closeInlineSpotlight();
@@ -886,45 +932,54 @@
     });
 
     async function openCommandBar() {
-      if (Engine.isWindows) {
-        try {
-          const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-          const timer = ctrl ? setTimeout(() => ctrl.abort(), 800) : null;
-          const r = await fetch(BRIDGE + "/open", { method: "POST", signal: ctrl ? ctrl.signal : undefined });
-          if (timer) clearTimeout(timer);
-          if (r && r.ok) {
+      try {
+        if (Engine.detectIsWindows()) {
+          try {
+            var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+            var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 800) : null;
+            var r = await fetch(BRIDGE + "/open", { method: "POST", signal: ctrl ? ctrl.signal : undefined });
+            if (timer) clearTimeout(timer);
+            if (r && r.ok) {
+              setStatus("Command Bar opened • Press Esc to dismiss");
+              return;
+            }
+          } catch (_e) {
+            ensureWindowsEngineStarted();
+          }
+        }
+        if (window.__adobe_cep__ && typeof window.__adobe_cep__.requestOpenExtension === "function") {
+          try {
+            window.__adobe_cep__.requestOpenExtension("com.arz.excalibur.spotlight", "");
             setStatus("Command Bar opened • Press Esc to dismiss");
             return;
-          }
-        } catch (_e) {
-          ensureWindowsEngineStarted();
+          } catch (_e2) {}
         }
+        openInlineSpotlight();
+        setStatus("Command Bar opened • Press Esc to dismiss");
+      } catch (_e3) {
+        openInlineSpotlight();
+        setStatus("Command Bar opened • Press Esc to dismiss");
       }
-      if (window.__adobe_cep__ && typeof window.__adobe_cep__.requestOpenExtension === "function") {
-        try {
-          window.__adobe_cep__.requestOpenExtension("com.arz.excalibur.commandbar", "");
-          setStatus("Command Bar opened • Press Esc to dismiss");
-          return;
-        } catch (_e2) {}
-      }
-      openInlineSpotlight();
-      setStatus("Command Bar opened • Press Esc to dismiss");
     }
 
-    document.getElementById("launchOverlayHeaderBtn").addEventListener("click", () => openCommandBar());
-    document.getElementById("testOpenBtn").addEventListener("click", () => openCommandBar());
+    document.getElementById("launchOverlayHeaderBtn").addEventListener("click", function () { openCommandBar(); });
+    document.getElementById("testOpenBtn").addEventListener("click", function () { openCommandBar(); });
 
     async function loadInitialState() {
-      appState.settings = Engine.loadSettings();
-      appState.macros = Engine.loadMacros();
-      const sc = appState.settings.toggle_shortcut || "Alt+Space";
-      document.getElementById("mainShortcutBox").value = sc;
-      updateLaunchButtonLabel(sc);
-      document.getElementById("gridModeToggle").checked = appState.settings.grid_mode !== false;
+      try {
+        appState.settings = Engine.loadSettings();
+        appState.macros = Engine.loadMacros();
+        var sc = appState.settings.toggle_shortcut || "Alt+Space";
+        document.getElementById("mainShortcutBox").value = sc;
+        updateLaunchButtonLabel(sc);
+        document.getElementById("gridModeToggle").checked = appState.settings.grid_mode !== false;
 
-      appState.catalog = await Engine.loadFullCatalog(appState.macros);
-      renderCatalog();
-      setStatus("Engine Ready • " + appState.catalog.length + " Commands, Effects & Macros Loaded");
+        appState.catalog = await Engine.loadFullCatalog(appState.macros);
+        renderCatalog();
+        setStatus("v1.0.1 Ready • " + appState.catalog.length + " Commands, Effects & Macros Loaded");
+      } catch (err) {
+        setStatus("v1.0.1 Ready (Fallback) • " + String(err), false);
+      }
     }
 
     loadInitialState();

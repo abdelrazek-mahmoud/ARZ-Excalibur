@@ -1,22 +1,86 @@
-// ARZ-Excalibur — Cross-Platform CEP Engine (macOS & Windows)
-// Zero licensing, zero external telemetry, instant local Node.js persistence & ExtendScript dispatch.
+// ARZ-Excalibur v1.0.1 — Cross-Platform CEP Engine (macOS & Windows)
+// Zero licensing, zero external telemetry, instant local Node.js / localStorage / in-memory persistence & ExtendScript dispatch.
 (function (global) {
     "use strict";
 
+    var ENGINE_VERSION = "1.0.1";
     var BRIDGE_URL = "http://127.0.0.1:49872";
-    var isWindows = (typeof process !== "undefined" && process.platform === "win32");
+
+    var memStore = {
+        settings: null,
+        macros: null
+    };
+    var fsWriteFailed = {
+        settings: false,
+        macros: false
+    };
+
+    function getNodeRequire() {
+        if (global && typeof global.require === "function") return global.require;
+        if (global && global.cep_node && typeof global.cep_node.require === "function") return global.cep_node.require;
+        if (typeof require === "function") return require;
+        return null;
+    }
+
+    function getNodeProcess() {
+        if (global && global.process && typeof global.process === "object") return global.process;
+        if (global && global.cep_node && global.cep_node.process && typeof global.cep_node.process === "object") return global.cep_node.process;
+        if (typeof process !== "undefined" && process && typeof process === "object") return process;
+        return null;
+    }
+
+    function detectIsWindows() {
+        var proc = getNodeProcess();
+        if (proc && typeof proc.platform === "string" && proc.platform.length > 0) {
+            return proc.platform === "win32";
+        }
+        var nav = (global && global.navigator) ? global.navigator : (typeof navigator !== "undefined" ? navigator : null);
+        if (nav) {
+            var plat = String(nav.platform || "");
+            var ua = String(nav.userAgent || "");
+            if (/Mac/i.test(plat) || /Macintosh|Mac OS X/i.test(ua)) return false;
+            if (/Win/i.test(plat) || /Windows/i.test(ua)) return true;
+        }
+        return false;
+    }
+
+    var isWindows = detectIsWindows();
 
     function getNodeModules() {
-        if (typeof require !== "function") return null;
+        var req = getNodeRequire();
+        if (typeof req !== "function") return null;
         try {
             return {
-                fs: require("fs"),
-                path: require("path"),
-                os: require("os"),
-                cp: require("child_process")
+                fs: req("fs"),
+                path: req("path"),
+                os: req("os"),
+                cp: req("child_process")
             };
         } catch (_e) {
             return null;
+        }
+    }
+
+    function mkdirpSync(fsMod, pathMod, targetDir) {
+        if (!targetDir) return false;
+        try {
+            if (fsMod.existsSync(targetDir)) return true;
+            fsMod.mkdirSync(targetDir, { recursive: true });
+            return true;
+        } catch (_e) {
+            // Fallback for older Node.js runtimes inside CSXS 8/9 without { recursive: true }
+            try {
+                var parent = pathMod.dirname(targetDir);
+                if (parent && parent !== targetDir && !fsMod.existsSync(parent)) {
+                    mkdirpSync(fsMod, pathMod, parent);
+                }
+                if (!fsMod.existsSync(targetDir)) {
+                    fsMod.mkdirSync(targetDir);
+                }
+                return true;
+            } catch (_e2) {
+                return false;
+            }
         }
     }
 
@@ -24,16 +88,20 @@
         var mod = getNodeModules();
         if (!mod) return null;
         try {
+            var proc = getNodeProcess();
+            var win = detectIsWindows();
             var dir;
-            if (typeof process !== "undefined" && process.env && process.env.ARZ_EXCALIBUR_CONFIG_DIR) {
-                dir = process.env.ARZ_EXCALIBUR_CONFIG_DIR;
-            } else if (isWindows) {
-                var appdata = (process.env && process.env.APPDATA) || mod.os.homedir();
+            if (proc && proc.env && proc.env.ARZ_EXCALIBUR_CONFIG_DIR) {
+                dir = proc.env.ARZ_EXCALIBUR_CONFIG_DIR;
+            } else if (win) {
+                var appdata = (proc && proc.env && proc.env.APPDATA) || mod.os.homedir();
                 dir = mod.path.join(appdata, "ARZ-Excalibur");
             } else {
                 dir = mod.path.join(mod.os.homedir(), "Library", "Application Support", "ARZ-Excalibur");
             }
-            mod.fs.mkdirSync(dir, { recursive: true });
+            if (!mkdirpSync(mod.fs, mod.path, dir)) {
+                return null;
+            }
             return dir;
         } catch (_e) {
             return null;
@@ -105,49 +173,87 @@
         return merged;
     }
 
+    function cloneJson(val) {
+        try {
+            return JSON.parse(JSON.stringify(val));
+        } catch (_e) {
+            return val;
+        }
+    }
+
+    function getLocalStorageSafe() {
+        try {
+            if (global && global.localStorage) return global.localStorage;
+        } catch (_e) {}
+        return null;
+    }
+
     function loadSettings() {
         var mod = getNodeModules();
         var dir = getUserConfigDir();
-        if (mod && dir) {
+        if (mod && dir && !fsWriteFailed.settings) {
             var filePath = mod.path.join(dir, "settings.json");
             try {
                 if (mod.fs.existsSync(filePath)) {
                     var text = mod.fs.readFileSync(filePath, "utf8");
                     if (text && text.trim()) {
-                        return normalizeSettings(JSON.parse(text));
+                        var parsed = normalizeSettings(JSON.parse(text));
+                        memStore.settings = cloneJson(parsed);
+                        return parsed;
                     }
                 }
             } catch (_e) {}
         }
         try {
-            if (global.localStorage) {
-                var ls = global.localStorage.getItem("arz_excalibur_settings");
-                if (ls) return normalizeSettings(JSON.parse(ls));
+            var lsObj = getLocalStorageSafe();
+            if (lsObj) {
+                var ls = lsObj.getItem("arz_excalibur_settings");
+                if (ls) {
+                    var parsedLs = normalizeSettings(JSON.parse(ls));
+                    memStore.settings = cloneJson(parsedLs);
+                    return parsedLs;
+                }
             }
         } catch (_e2) {}
+        if (memStore.settings) {
+            return normalizeSettings(cloneJson(memStore.settings));
+        }
         return getDefaultSettings();
     }
 
     async function saveSettings(settings) {
         var norm = normalizeSettings(settings);
         var json = JSON.stringify(norm, null, 2);
+        memStore.settings = cloneJson(norm);
+
         var savedPath = null;
+        var lsSaved = false;
         var mod = getNodeModules();
         var dir = getUserConfigDir();
         if (mod && dir) {
             try {
-                savedPath = mod.path.join(dir, "settings.json");
-                mod.fs.writeFileSync(savedPath, json, "utf8");
-            } catch (_e) {}
+                var target = mod.path.join(dir, "settings.json");
+                mod.fs.writeFileSync(target, json, "utf8");
+                savedPath = target;
+                fsWriteFailed.settings = false;
+            } catch (_e) {
+                savedPath = null;
+                fsWriteFailed.settings = true;
+            }
+        } else if (mod) {
+            fsWriteFailed.settings = true;
         }
+
         try {
-            if (global.localStorage) {
-                global.localStorage.setItem("arz_excalibur_settings", json);
+            var lsObj = getLocalStorageSafe();
+            if (lsObj) {
+                lsObj.setItem("arz_excalibur_settings", json);
+                lsSaved = true;
             }
         } catch (_e2) {}
 
-        // Only sync to Windows Rust loopback bridge on win32
-        if (isWindows && typeof fetch === "function") {
+        // Only sync to Windows Rust loopback bridge on actual Windows
+        if (detectIsWindows() && typeof fetch === "function") {
             try {
                 var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
                 var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 450) : null;
@@ -160,56 +266,84 @@
                 if (timer) clearTimeout(timer);
             } catch (_e3) {}
         }
-        return { ok: true, settings: norm, path: savedPath };
+        return {
+            ok: true,
+            settings: norm,
+            path: savedPath,
+            storage: savedPath ? "file" : (lsSaved ? "localStorage" : "memory")
+        };
     }
 
     function loadMacros() {
         var mod = getNodeModules();
         var dir = getUserConfigDir();
-        if (mod && dir) {
+        if (mod && dir && !fsWriteFailed.macros) {
             var filePath = mod.path.join(dir, "macros.json");
             try {
                 if (mod.fs.existsSync(filePath)) {
                     var text = mod.fs.readFileSync(filePath, "utf8");
                     if (text && text.trim()) {
                         var parsed = JSON.parse(text);
-                        if (Array.isArray(parsed)) return parsed;
+                        if (Array.isArray(parsed)) {
+                            memStore.macros = cloneJson(parsed);
+                            return parsed;
+                        }
                     }
                 }
             } catch (_e) {}
         }
         try {
-            if (global.localStorage) {
-                var ls = global.localStorage.getItem("arz_excalibur_macros");
+            var lsObj = getLocalStorageSafe();
+            if (lsObj) {
+                var ls = lsObj.getItem("arz_excalibur_macros");
                 if (ls) {
                     var arr = JSON.parse(ls);
-                    if (Array.isArray(arr)) return arr;
+                    if (Array.isArray(arr)) {
+                        memStore.macros = cloneJson(arr);
+                        return arr;
+                    }
                 }
             }
         } catch (_e2) {}
+        if (Array.isArray(memStore.macros)) {
+            return cloneJson(memStore.macros);
+        }
         return [];
     }
 
     async function saveMacros(macros) {
         var list = Array.isArray(macros) ? macros : [];
         var json = JSON.stringify(list, null, 2);
+        memStore.macros = cloneJson(list);
+
         var savedPath = null;
+        var lsSaved = false;
         var mod = getNodeModules();
         var dir = getUserConfigDir();
         if (mod && dir) {
             try {
-                savedPath = mod.path.join(dir, "macros.json");
-                mod.fs.writeFileSync(savedPath, json, "utf8");
-            } catch (_e) {}
+                var target = mod.path.join(dir, "macros.json");
+                mod.fs.writeFileSync(target, json, "utf8");
+                savedPath = target;
+                fsWriteFailed.macros = false;
+            } catch (_e) {
+                savedPath = null;
+                fsWriteFailed.macros = true;
+            }
+        } else if (mod) {
+            fsWriteFailed.macros = true;
         }
+
         try {
-            if (global.localStorage) {
-                global.localStorage.setItem("arz_excalibur_macros", json);
+            var lsObj = getLocalStorageSafe();
+            if (lsObj) {
+                lsObj.setItem("arz_excalibur_macros", json);
+                lsSaved = true;
             }
         } catch (_e2) {}
 
-        // Only sync to Windows Rust loopback bridge on win32
-        if (isWindows && typeof fetch === "function") {
+        // Only sync to Windows Rust loopback bridge on actual Windows
+        if (detectIsWindows() && typeof fetch === "function") {
             try {
                 var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
                 var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 450) : null;
@@ -222,34 +356,56 @@
                 if (timer) clearTimeout(timer);
             } catch (_e3) {}
         }
-        return { ok: true, macros: list, path: savedPath };
+        return {
+            ok: true,
+            macros: list,
+            path: savedPath,
+            storage: savedPath ? "file" : (lsSaved ? "localStorage" : "memory")
+        };
     }
 
     function resolveHostJsxPath() {
-        var mod = getNodeModules();
-        if (!mod || !global.location || !global.location.pathname) return null;
-        try {
-            var htmlFile = decodeURIComponent(global.location.pathname).replace(/^\/([A-Za-z]:)/, "$1");
-            return mod.path.resolve(mod.path.dirname(htmlFile), "..", "host", "arz_premiere.jsx");
-        } catch (_e) {
-            return null;
+        var cep = global && global.__adobe_cep__;
+        if (cep && typeof cep.getSystemPath === "function") {
+            try {
+                var extRoot = cep.getSystemPath("extension");
+                if (extRoot) {
+                    var cleanRoot = String(extRoot).replace(/\\/g, "/").replace(/\/+$/, "");
+                    return cleanRoot + "/host/arz_premiere.jsx";
+                }
+            } catch (_e0) {}
         }
+        var mod = getNodeModules();
+        if (global && global.location && global.location.pathname) {
+            try {
+                var htmlFile = decodeURIComponent(global.location.pathname).replace(/^\/([A-Za-z]:)/, "$1");
+                if (mod) {
+                    return mod.path.resolve(mod.path.dirname(htmlFile), "..", "host", "arz_premiere.jsx").replace(/\\/g, "/");
+                }
+                var norm = htmlFile.replace(/\\/g, "/");
+                var idx = norm.lastIndexOf("/client/");
+                if (idx !== -1) {
+                    return norm.slice(0, idx) + "/host/arz_premiere.jsx";
+                }
+            } catch (_e1) {}
+        }
+        return null;
     }
 
     function evalInPremiere(cmdObj) {
         return new Promise(function (resolve) {
-            var cep = global.__adobe_cep__;
+            var cep = global && global.__adobe_cep__;
             if (!cep || typeof cep.evalScript !== "function") {
                 resolve({ ok: false, error: "CEP host unavailable" });
                 return;
             }
             var payload = JSON.stringify(cmdObj).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
             var jsxPath = resolveHostJsxPath();
-            var escapedJsxPath = jsxPath ? jsxPath.replace(/\\/g, "\\\\").replace(/'/g, "\\'") : "";
+            var escapedJsxPath = jsxPath ? jsxPath.replace(/\\/g, "/").replace(/'/g, "\\'") : "";
             var script =
                 "(function(){" +
                 "if(typeof $==='undefined'||!$.arzExcalibur){" +
-                (escapedJsxPath ? "try{$.evalFile('" + escapedJsxPath + "');}catch(_e){}" : "") +
+                (escapedJsxPath ? "try{$.evalFile(new File('" + escapedJsxPath + "'));}catch(_e){}" : "") +
                 "}" +
                 "if(typeof $!=='undefined'&&$.arzExcalibur&&$.arzExcalibur.dispatch){" +
                 "return $.arzExcalibur.dispatch('" + payload + "');" +
@@ -339,7 +495,7 @@
         var seen = new Set();
         try {
             var docsBase = mod.path.join(mod.os.homedir(), "Documents", "Adobe");
-            // Disk paths only (never displayed as UI text)
+            // Internal filesystem paths only (never displayed in UI)
             var roots = [
                 mod.path.join(docsBase, "Premiere Pro"),
                 mod.path.join(docsBase, "Premiere")
@@ -349,15 +505,18 @@
             function walk(dir, depth) {
                 if (depth > 4 || prfpsetFiles.length > 25) return;
                 try {
-                    var entries = mod.fs.readdirSync(dir, { withFileTypes: true });
-                    for (var i = 0; i < entries.length; i++) {
-                        var ent = entries[i];
-                        var full = mod.path.join(dir, ent.name);
-                        if (ent.isDirectory()) {
-                            walk(full, depth + 1);
-                        } else if (ent.isFile() && ent.name.toLowerCase().endsWith(".prfpset")) {
-                            prfpsetFiles.push(full);
-                        }
+                    var names = mod.fs.readdirSync(dir);
+                    for (var i = 0; i < names.length; i++) {
+                        var nm = names[i];
+                        var full = mod.path.join(dir, nm);
+                        try {
+                            var st = mod.fs.statSync(full);
+                            if (st.isDirectory()) {
+                                walk(full, depth + 1);
+                            } else if (st.isFile() && nm.toLowerCase().endsWith(".prfpset")) {
+                                prfpsetFiles.push(full);
+                            }
+                        } catch (_es) {}
                     }
                 } catch (_e) {}
             }
@@ -487,8 +646,8 @@
             }
         }
 
-        // 5. On Windows only: optionally merge full catalog from running Rust engine (non-blocking)
-        if (isWindows && typeof fetch === "function") {
+        // 5. On actual Windows only: optionally merge full catalog from running Rust engine (non-blocking)
+        if (detectIsWindows() && typeof fetch === "function") {
             try {
                 var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
                 var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 450) : null;
@@ -609,8 +768,12 @@
     }
 
     var api = {
+        VERSION: ENGINE_VERSION,
         BRIDGE_URL: BRIDGE_URL,
         isWindows: isWindows,
+        detectIsWindows: detectIsWindows,
+        getNodeRequire: getNodeRequire,
+        getNodeProcess: getNodeProcess,
         getUserConfigDir: getUserConfigDir,
         getDefaultSettings: getDefaultSettings,
         parseShortcutStr: parseShortcutStr,
@@ -618,6 +781,7 @@
         saveSettings: saveSettings,
         loadMacros: loadMacros,
         saveMacros: saveMacros,
+        resolveHostJsxPath: resolveHostJsxPath,
         evalInPremiere: evalInPremiere,
         loadFullCatalog: loadFullCatalog,
         parseMathExpr: parseMathExpr,
@@ -625,8 +789,10 @@
         executeCatalogItem: executeCatalogItem
     };
 
-    global.ArzCepEngine = api;
+    if (global) {
+        global.ArzCepEngine = api;
+    }
     if (typeof module !== "undefined" && module.exports) {
         module.exports = api;
     }
-})(typeof window !== "undefined" ? window : globalThis);
+})(typeof window !== "undefined" ? window : this);

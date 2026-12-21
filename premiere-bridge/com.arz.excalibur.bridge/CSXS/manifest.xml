@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<ExtensionManifest Version="7.0" ExtensionBundleId="com.arz.excalibur.bridge" ExtensionBundleVersion="1.0.0" ExtensionBundleName="ARZ Excalibur" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<ExtensionManifest Version="7.0" ExtensionBundleId="com.arz.excalibur.bridge" ExtensionBundleVersion="1.0.1" ExtensionBundleName="ARZ Excalibur" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
     <ExtensionList>
-        <Extension Id="com.arz.excalibur.bridge" Version="1.0.0"/>
-        <Extension Id="com.arz.excalibur.settings" Version="1.0.0"/>
-        <Extension Id="com.arz.excalibur.commandbar" Version="1.0.0"/>
+        <Extension Id="com.arz.excalibur.bridge" Version="1.0.1"/>
+        <Extension Id="com.arz.excalibur.panel" Version="1.0.1"/>
+        <Extension Id="com.arz.excalibur.spotlight" Version="1.0.1"/>
     </ExtensionList>
     <ExecutionEnvironment>
         <HostList>
@@ -51,10 +51,10 @@
         </Extension>
 
         <!-- Full 2-Tab Adobe Premiere Panel, Settings & Macro Builder: Window > Extensions > ARZ Excalibur -->
-        <Extension Id="com.arz.excalibur.settings">
+        <Extension Id="com.arz.excalibur.panel">
             <DispatchInfo>
                 <Resources>
-                    <MainPath>./client/settings.html</MainPath>
+                    <MainPath>./client/panel_v101.html</MainPath>
                     <ScriptPath>./host/arz_premiere.jsx</ScriptPath>
                     <CEFCommandLine>
                         <Parameter>--enable-nodejs</Parameter>
@@ -90,10 +90,10 @@
         </Extension>
 
         <!-- Cross-platform Floating Spotlight Command Bar ModalDialog (opened via requestOpenExtension, no duplicate menu item) -->
-        <Extension Id="com.arz.excalibur.commandbar">
+        <Extension Id="com.arz.excalibur.spotlight">
             <DispatchInfo>
                 <Resources>
-                    <MainPath>./client/commandbar.html</MainPath>
+                    <MainPath>./client/commandbar_v101.html</MainPath>
                     <ScriptPath>./host/arz_premiere.jsx</ScriptPath>
                     <CEFCommandLine>
                         <Parameter>--enable-nodejs</Parameter>

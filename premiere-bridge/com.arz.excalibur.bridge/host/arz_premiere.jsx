@@ -1,4 +1,4 @@
-// ARZ-Excalibur — Clean-Room Adobe Premiere ExtendScript Host Layer
+// ARZ-Excalibur v1.0.1 — Clean-Room Adobe Premiere ExtendScript Host Layer
 // 100% readable source, zero license checks, zero external telemetry.
 // Cross-platform compatible with both macOS and Windows Adobe Premiere.
 
@@ -8,6 +8,7 @@ if (typeof $ === "undefined") {
 
 $.arzExcalibur = (function () {
     var qeEnabled = false;
+    var NO_CLIPS_ERROR = "No clips found in the active sequence — drop a clip onto the timeline first.";
 
     function ensureQE() {
         if (!qeEnabled) {
@@ -44,11 +45,103 @@ $.arzExcalibur = (function () {
         }
     }
 
+    function findFallbackClip(seq, isVideo) {
+        if (!seq) return null;
+        var playheadTicks = 0;
+        try {
+            var pos = seq.getPlayerPosition();
+            if (pos && pos.ticks !== undefined) {
+                playheadTicks = Number(pos.ticks);
+            }
+        } catch (_e) {}
+
+        var groups = [];
+        if (isVideo === true) {
+            if (seq.videoTracks) groups.push({ tracks: seq.videoTracks, isVideo: true });
+        } else if (isVideo === false) {
+            if (seq.audioTracks) groups.push({ tracks: seq.audioTracks, isVideo: false });
+        } else {
+            if (seq.videoTracks) groups.push({ tracks: seq.videoTracks, isVideo: true });
+            if (seq.audioTracks) groups.push({ tracks: seq.audioTracks, isVideo: false });
+        }
+
+        var g, tracks, t, trk, c, clip, startT, endT;
+
+        // Pass 1: Clip intersecting current playhead on the topmost non-empty track
+        for (g = 0; g < groups.length; g++) {
+            tracks = groups[g].tracks;
+            if (!tracks || !tracks.numTracks) continue;
+            for (t = tracks.numTracks - 1; t >= 0; t--) {
+                trk = tracks[t];
+                if (!trk || !trk.clips || !trk.clips.numItems) continue;
+                for (c = 0; c < trk.clips.numItems; c++) {
+                    clip = trk.clips[c];
+                    if (!clip || !clip.start || !clip.end) continue;
+                    startT = Number(clip.start.ticks);
+                    endT = Number(clip.end.ticks);
+                    if (playheadTicks >= startT && playheadTicks <= endT) {
+                        return { clip: clip, trackIndex: t, isVideo: groups[g].isVideo };
+                    }
+                }
+            }
+        }
+
+        // Pass 2: If none intersects playhead, pick the nearest/first clip on track 0 (or lowest non-empty track)
+        for (g = 0; g < groups.length; g++) {
+            tracks = groups[g].tracks;
+            if (!tracks || !tracks.numTracks) continue;
+            for (t = 0; t < tracks.numTracks; t++) {
+                trk = tracks[t];
+                if (!trk || !trk.clips || !trk.clips.numItems) continue;
+                var bestClip = null;
+                var bestDist = Infinity;
+                for (c = 0; c < trk.clips.numItems; c++) {
+                    clip = trk.clips[c];
+                    if (!clip || !clip.start || !clip.end) continue;
+                    startT = Number(clip.start.ticks);
+                    endT = Number(clip.end.ticks);
+                    var dist = Math.min(Math.abs(playheadTicks - startT), Math.abs(playheadTicks - endT));
+                    if (bestClip === null || dist < bestDist) {
+                        bestClip = clip;
+                        bestDist = dist;
+                    }
+                }
+                if (bestClip !== null) {
+                    return { clip: bestClip, trackIndex: t, isVideo: groups[g].isVideo };
+                }
+            }
+        }
+
+        return null;
+    }
+
+    function getTargetClips(seq, isVideo) {
+        if (!seq) return [];
+        var sel = getSelectedClips(seq);
+        if (sel && sel.length > 0) {
+            return sel;
+        }
+        var hit = findFallbackClip(seq, isVideo);
+        if (hit && hit.clip) {
+            try {
+                if (typeof hit.clip.setSelected === "function") {
+                    hit.clip.setSelected(true, true);
+                }
+            } catch (_e) {}
+            return [hit.clip];
+        }
+        return [];
+    }
+
     function setClipProperty(cmd) {
         var seq = getActiveSequence();
         if (!seq) return { ok: false, error: "No active sequence. Open a sequence in Adobe Premiere first." };
-        var clips = getSelectedClips(seq);
-        if (!clips.length) return { ok: false, error: "No clip selected in the active sequence." };
+        var isVideoHint = (cmd.component === "Volume" || cmd.component === "Channel Volume") ? false : true;
+        var clips = getTargetClips(seq, isVideoHint);
+        if (!clips.length) {
+            clips = getTargetClips(seq, null);
+        }
+        if (!clips.length) return { ok: false, error: NO_CLIPS_ERROR };
 
         var playhead = seq.getPlayerPosition();
         var updated = 0;
@@ -92,9 +185,24 @@ $.arzExcalibur = (function () {
             }
         }
         if (updated === 0) {
-            return { ok: false, error: "Property '" + cmd.param + "' not found on selected clip(s)." };
+            return { ok: false, error: "Property '" + cmd.param + "' not found on target clip(s)." };
         }
         return { ok: true, updated: updated };
+    }
+
+    function matchQEClipOnTrack(qTrack, dClip) {
+        if (!qTrack || !dClip || !dClip.start) return null;
+        var targetTicks = String(dClip.start.ticks);
+        var targetNum = Number(dClip.start.ticks);
+        for (var qk = 0; qk < qTrack.numItems; qk++) {
+            var qItem = qTrack.getItemAt(qk);
+            if (!qItem || !qItem.start) continue;
+            if (qItem.type && qItem.type === "Empty") continue;
+            if (String(qItem.start.ticks) === targetTicks || Number(qItem.start.ticks) === targetNum) {
+                return qItem;
+            }
+        }
+        return null;
     }
 
     function forEachSelectedQEClip(isVideo, fn) {
@@ -107,26 +215,44 @@ $.arzExcalibur = (function () {
 
         var domTracks = isVideo ? domSeq.videoTracks : domSeq.audioTracks;
         var count = 0;
-        for (var t = 0; t < domTracks.numTracks; t++) {
-            var dTrack = domTracks[t];
-            var qTrack = isVideo ? qeSeq.getVideoTrackAt(t) : qeSeq.getAudioTrackAt(t);
-            if (!qTrack) continue;
-            for (var k = 0; k < dTrack.clips.numItems; k++) {
-                var dClip = dTrack.clips[k];
-                if (dClip.isSelected()) {
-                    for (var qk = 0; qk < qTrack.numItems; qk++) {
-                        var qItem = qTrack.getItemAt(qk);
-                        if (qItem && qItem.start && qItem.start.ticks === dClip.start.ticks) {
-                            fn(qItem, dClip);
-                            count++;
-                            break;
-                        }
+        var t, dTrack, qTrack, k, dClip, qMatch;
+
+        for (t = 0; t < domTracks.numTracks; t++) {
+            dTrack = domTracks[t];
+            qTrack = isVideo ? qeSeq.getVideoTrackAt(t) : qeSeq.getAudioTrackAt(t);
+            if (!qTrack || !dTrack || !dTrack.clips) continue;
+            for (k = 0; k < dTrack.clips.numItems; k++) {
+                dClip = dTrack.clips[k];
+                if (dClip && dClip.isSelected()) {
+                    qMatch = matchQEClipOnTrack(qTrack, dClip);
+                    if (qMatch) {
+                        fn(qMatch, dClip);
+                        count++;
                     }
                 }
             }
         }
+
+        // Smart auto-target fallback when 0 clips of this media type are selected
         if (count === 0) {
-            return { count: 0, error: "No " + (isVideo ? "video" : "audio") + " clip selected in the active sequence." };
+            var fallback = findFallbackClip(domSeq, isVideo);
+            if (fallback && fallback.clip) {
+                try {
+                    if (typeof fallback.clip.setSelected === "function") {
+                        fallback.clip.setSelected(true, true);
+                    }
+                } catch (_e) {}
+                qTrack = isVideo ? qeSeq.getVideoTrackAt(fallback.trackIndex) : qeSeq.getAudioTrackAt(fallback.trackIndex);
+                qMatch = matchQEClipOnTrack(qTrack, fallback.clip);
+                if (qMatch) {
+                    fn(qMatch, fallback.clip);
+                    count++;
+                }
+            }
+        }
+
+        if (count === 0) {
+            return { count: 0, error: NO_CLIPS_ERROR };
         }
         return { count: count, error: null };
     }
@@ -289,8 +415,8 @@ $.arzExcalibur = (function () {
         var seq = getActiveSequence();
         if (!seq) return { ok: false, error: "No active sequence. Open a sequence in Adobe Premiere first." };
         var playhead = seq.getPlayerPosition();
-        var clips = getSelectedClips(seq);
-        if (!clips.length) return { ok: false, error: "No clip selected in the active sequence." };
+        var clips = getTargetClips(seq, null);
+        if (!clips.length) return { ok: false, error: NO_CLIPS_ERROR };
         var updated = 0;
 
         for (var i = 0; i < clips.length; i++) {
@@ -309,7 +435,7 @@ $.arzExcalibur = (function () {
             }
         }
         if (updated === 0) {
-            return { ok: false, error: "Playhead must be positioned inside the selected clip(s) to trim." };
+            return { ok: false, error: "Playhead must be positioned inside the target clip(s) to trim." };
         }
         return { ok: true, updated: updated };
     }
@@ -318,8 +444,8 @@ $.arzExcalibur = (function () {
         var seq = getActiveSequence();
         if (!seq) return { ok: false, error: "No active sequence. Open a sequence in Adobe Premiere first." };
         var playhead = seq.getPlayerPosition();
-        var clips = getSelectedClips(seq);
-        if (!clips.length) return { ok: false, error: "No clip selected in the active sequence." };
+        var clips = getTargetClips(seq, null);
+        if (!clips.length) return { ok: false, error: NO_CLIPS_ERROR };
         for (var i = 0; i < clips.length; i++) {
             var dur = clips[i].duration.seconds;
             if (cmd.align_start) {
@@ -334,8 +460,8 @@ $.arzExcalibur = (function () {
     function nestClips(cmd) {
         var seq = getActiveSequence();
         if (!seq) return { ok: false, error: "No active sequence. Open a sequence in Adobe Premiere first." };
-        var clips = getSelectedClips(seq);
-        if (!clips.length) return { ok: false, error: "No clip selected in the active sequence." };
+        var clips = getTargetClips(seq, null);
+        if (!clips.length) return { ok: false, error: NO_CLIPS_ERROR };
         var subSeq = seq.createSubsequence(true);
         if (subSeq && cmd.sequence_name) {
             subSeq.name = cmd.sequence_name;
@@ -348,8 +474,8 @@ $.arzExcalibur = (function () {
         if (!seq) return { ok: false, error: "No active sequence. Open a sequence in Adobe Premiere first." };
         var playhead = seq.getPlayerPosition();
         if (cmd.on_clip) {
-            var clips = getSelectedClips(seq);
-            if (!clips.length) return { ok: false, error: "No clip selected in the active sequence." };
+            var clips = getTargetClips(seq, null);
+            if (!clips.length) return { ok: false, error: NO_CLIPS_ERROR };
             var added = 0;
             for (var i = 0; i < clips.length; i++) {
                 if (clips[i].projectItem && clips[i].projectItem.getMarkers) {
@@ -359,7 +485,7 @@ $.arzExcalibur = (function () {
                     added++;
                 }
             }
-            return { ok: added > 0, added: added, error: added > 0 ? null : "Selected clip does not support markers." };
+            return { ok: added > 0, added: added, error: added > 0 ? null : "Target clip does not support markers." };
         } else {
             var sm = seq.markers.createMarker(playhead.seconds);
             sm.name = cmd.name || "ARZ Marker";

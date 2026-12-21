@@ -62,6 +62,18 @@
       height: 24px;
       opacity: 0.96;
     }
+    .version-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.35px;
+      color: var(--accent-hi);
+      background: rgba(245, 128, 34, 0.14);
+      border: 1.5px solid var(--accent);
+    }
     .hint {
       font-size: 11px;
       color: var(--muted);
@@ -220,6 +232,7 @@
       <div class="brand">
         <img class="icon" src="./icon.png" alt="Icon" />
         <img class="logo" src="./logo.png" alt="ARZ Excalibur" />
+        <span id="versionPill" class="version-pill">v1.0.1</span>
       </div>
       <div class="hint">
         <span class="kbd">↑</span><span class="kbd">↓</span><span class="kbd">←</span><span class="kbd">→</span> Navigate &nbsp;
@@ -242,32 +255,34 @@
     </div>
 
     <div class="footer">
-      <div id="cbStatus">Ready</div>
+      <div id="cbStatus">v1.0.1 Ready</div>
       <div id="cbCount">0 items</div>
     </div>
   </div>
 
-  <script src="./arz_cep_engine.js"></script>
+  <script src="./arz_cep_engine_v101.js"></script>
   <script>
-    const Engine = window.ArzCepEngine;
-    let settings = Engine.getDefaultSettings();
-    let macros = [];
-    let catalog = [];
-    let filtered = [];
-    let selectedIndex = 0;
-    let currentMathExpr = "";
+    var Engine = window.ArzCepEngine;
+    var settings = Engine.getDefaultSettings();
+    var macros = [];
+    var catalog = [];
+    var filtered = [];
+    var selectedIndex = 0;
+    var currentMathExpr = "";
 
     function closeWindow() {
-      if (window.__adobe_cep__ && typeof window.__adobe_cep__.closeExtension === "function") {
-        window.__adobe_cep__.closeExtension();
-      } else {
-        window.close();
-      }
+      try {
+        if (window.__adobe_cep__ && typeof window.__adobe_cep__.closeExtension === "function") {
+          window.__adobe_cep__.closeExtension();
+        } else if (typeof window.close === "function") {
+          window.close();
+        }
+      } catch (_e) {}
     }
 
     function getBadgeInfo(item) {
-      const cat = item.category || "";
-      if (cat === "UserMacro" || (item.id && item.id.startsWith("macro."))) {
+      var cat = item.category || "";
+      if (cat === "UserMacro" || (item.id && item.id.indexOf("macro.") === 0)) {
         return { text: "Macro", cls: "badge-macro" };
       }
       if (cat === "VideoEffect") return { text: "Video FX", cls: "badge-fx" };
@@ -278,8 +293,8 @@
     }
 
     function splitQueryAndMath(raw) {
-      const trimmed = raw.trim();
-      const m = trimmed.match(/^(.+?)\s+([+\-*/%]?\d+(?:\.\d+)?)$/);
+      var trimmed = raw.trim();
+      var m = trimmed.match(/^(.+?)\s+([+\-*/%]?\d+(?:\.\d+)?)$/);
       if (m) {
         return { query: m[1].trim().toLowerCase(), mathExpr: m[2].trim() };
       }
@@ -287,10 +302,10 @@
     }
 
     function filterCatalog() {
-      const raw = document.getElementById("cbSearch").value;
-      const parsed = splitQueryAndMath(raw);
+      var raw = document.getElementById("cbSearch").value;
+      var parsed = splitQueryAndMath(raw);
       currentMathExpr = parsed.mathExpr;
-      const mathBadge = document.getElementById("mathBadge");
+      var mathBadge = document.getElementById("mathBadge");
       if (currentMathExpr) {
         mathBadge.textContent = "Calc: " + currentMathExpr;
         mathBadge.style.display = "inline-block";
@@ -298,13 +313,17 @@
         mathBadge.style.display = "none";
       }
 
-      const hiddenSet = new Set(settings.hidden_ids || []);
-      const q = parsed.query;
-      filtered = catalog.filter(item => {
+      var hiddenSet = new Set(settings.hidden_ids || []);
+      var q = parsed.query;
+      filtered = catalog.filter(function (item) {
         if (hiddenSet.has(item.id)) return false;
         if (!q) return true;
-        const hay = ((item.folder_path || "") + " " + item.name + " " + (item.category || "")).toLowerCase();
-        return q.split(/\s+/).every(tok => hay.includes(tok));
+        var hay = ((item.folder_path || "") + " " + item.name + " " + (item.category || "")).toLowerCase();
+        var toks = q.split(/\s+/);
+        for (var i = 0; i < toks.length; i++) {
+          if (hay.indexOf(toks[i]) === -1) return false;
+        }
+        return true;
       }).slice(0, 60);
 
       selectedIndex = 0;
@@ -312,28 +331,29 @@
     }
 
     function renderResults() {
-      const box = document.getElementById("cbResults");
+      var box = document.getElementById("cbResults");
       box.className = settings.grid_mode !== false ? "results-grid" : "results-list";
       box.innerHTML = "";
       document.getElementById("cbCount").textContent = filtered.length + " of " + catalog.length + " items";
 
-      const frag = document.createDocumentFragment();
-      filtered.forEach((item, idx) => {
-        const card = document.createElement("div");
+      var frag = document.createDocumentFragment();
+      filtered.forEach(function (item, idx) {
+        var card = document.createElement("div");
         card.className = "item-card" + (idx === selectedIndex ? " selected" : "");
         card.dataset.idx = String(idx);
 
-        const nm = document.createElement("div");
+        var nm = document.createElement("div");
         nm.className = "item-name";
         nm.textContent = item.name;
 
-        const b = getBadgeInfo(item);
-        const badge = document.createElement("span");
+        var b = getBadgeInfo(item);
+        var badge = document.createElement("span");
         badge.className = "item-badge " + b.cls;
         badge.textContent = item.folder_path ? (b.text + " • " + item.folder_path) : b.text;
 
-        card.append(nm, badge);
-        card.addEventListener("click", () => {
+        card.appendChild(nm);
+        card.appendChild(badge);
+        card.addEventListener("click", function () {
           selectedIndex = idx;
           executeSelected();
         });
@@ -344,29 +364,33 @@
     }
 
     function scrollSelectedIntoView() {
-      const sel = document.querySelector("#cbResults .item-card.selected");
+      var sel = document.querySelector("#cbResults .item-card.selected");
       if (sel && typeof sel.scrollIntoView === "function") {
         sel.scrollIntoView({ block: "nearest" });
       }
     }
 
     async function executeSelected() {
-      const item = filtered[selectedIndex];
-      if (!item) return;
-      document.getElementById("cbStatus").textContent = "Applying " + item.name + "...";
-      const res = await Engine.executeCatalogItem(item, currentMathExpr, macros);
-      if (res && res.ok) {
-        document.getElementById("cbStatus").textContent = "Applied: " + item.name;
-        closeWindow();
-      } else {
-        document.getElementById("cbStatus").textContent = (res && res.error) ? res.error : "Action failed";
+      try {
+        var item = filtered[selectedIndex];
+        if (!item) return;
+        document.getElementById("cbStatus").textContent = "Applying " + item.name + "...";
+        var res = await Engine.executeCatalogItem(item, currentMathExpr, macros);
+        if (res && res.ok) {
+          document.getElementById("cbStatus").textContent = "Applied: " + item.name;
+          closeWindow();
+        } else {
+          document.getElementById("cbStatus").textContent = (res && res.error) ? res.error : "Action failed";
+        }
+      } catch (err) {
+        document.getElementById("cbStatus").textContent = String(err);
       }
     }
 
     document.getElementById("cbSearch").addEventListener("input", filterCatalog);
 
-    window.addEventListener("keydown", (e) => {
-      const cols = settings.grid_mode !== false ? 3 : 1;
+    window.addEventListener("keydown", function (e) {
+      var cols = settings.grid_mode !== false ? 3 : 1;
       if (e.key === "Escape") {
         e.preventDefault();
         closeWindow();
@@ -401,12 +425,16 @@
     });
 
     async function init() {
-      settings = Engine.loadSettings();
-      macros = Engine.loadMacros();
-      catalog = await Engine.loadFullCatalog(macros);
-      document.getElementById("cbStatus").textContent = "Engine Ready • " + catalog.length + " items";
-      filterCatalog();
-      document.getElementById("cbSearch").focus();
+      try {
+        settings = Engine.loadSettings();
+        macros = Engine.loadMacros();
+        catalog = await Engine.loadFullCatalog(macros);
+        document.getElementById("cbStatus").textContent = "v1.0.1 Ready • " + catalog.length + " items";
+        filterCatalog();
+        document.getElementById("cbSearch").focus();
+      } catch (err) {
+        document.getElementById("cbStatus").textContent = "v1.0.1 Ready (Fallback)";
+      }
     }
     init();
   </script>

@@ -258,7 +258,7 @@ mod win_impl {
         let title = window_title_of(hwnd);
         let title_low = title.to_lowercase();
 
-        if title_low.contains("arz-excalibur settings") || title_low == "arz excalibur" {
+        if title_low.contains("arz-excalibur settings") || title_low.contains("arz excalibur") {
             if let Ok(mut guard) = cache.lock() {
                 *guard = (raw_key, ActiveHostApp::ArzSettingsModal, title.clone());
             }
@@ -866,10 +866,6 @@ mod win_impl {
         }
     }
 }
-
-#[cfg(windows)]
-#[cfg(test)]
-pub use win_impl::read_clipboard_unicode_text;
 
 #[cfg(windows)]
 pub use win_impl::{
